@@ -1,0 +1,302 @@
+# CLAUDE.md — Mechaneches Meeting Scheduling System
+
+Local-only web app for a school office: manages student ↔ Mechaneches (plural: Mechanchos) meetings.
+Replaces the "Master grid Mechaneches Meetings" Excel workbook. Full requirements outline:
+`Sample-Data/Mechaneches Meeting Scheduling  new System.docx` (gitignored — school data folder).
+Keep this file updated as stages are completed or decisions change.
+
+## Hard requirements (do not break)
+- **No CDNs, no external fonts/scripts, no paid services.** Everything bundled into `dist/`. System font stack only.
+  USER DECISION (Dec 2026): the data may live in **Supabase** (free plan, Frankfurt) so several office computers share it —
+  see "Supabase" below. Without data/supabase.txt the app is fully local as before.
+- **Stack:** React (Vite) frontend + Node.js backend. **Minimal npm packages.**
+  - Runtime dependencies: `exceljs`, `pg` (Supabase connector). Build-time: `vite`, `@vitejs/plugin-react`, `react`, `react-dom`.
+  - Server uses Node built-ins: `node:http` (no Express), `node:sqlite` (`DatabaseSync`), `node:crypto` (scrypt).
+  - Requires **Node ≥ 22.13** (dev Mac has Node 24).
+- **DB:** single SQLite file `data/mechaneches.db` (WAL mode), OR Supabase when `data/supabase.txt` holds a postgres address
+  (env `MECH_PG_URL` overrides). Override the data folder with env `MECH_DATA_DIR` (used for tests).
+- **Server:** listens on `0.0.0.0:3000` (env `PORT`, `HOST`). Several staff use it simultaneously.
+- **Production server is Windows.** Dev happens on a Mac and a Windows PC; must run on both (`npm start`).
+- **Runs without VS Code/developer:** Windows Scheduled Task as SYSTEM at startup, restart-on-failure, runs
+  `node scripts/supervisor.js` which restarts `server/index.js` if it crashes (5s, then exponential backoff to 5 min;
+  exit code 3 = port in use → retry in 30s). Server exits when supervisor's IPC channel disconnects.
+- **Backups:** `VACUUM INTO data/backups/mechaneches-<YYYY-MM-DD_HH-MM-SS>-<reason>.db` on every start, daily
+  (hourly check), before every import, and manual. Keep newest 60. With Supabase the same files are written by copying
+  the online data into a new SQLite file (every office computer running the app keeps its own copies). USER DECISION: daily,
+  on the computer only (not Google Drive).
+- **School data never goes to GitHub.** `.gitignore` excludes node_modules/, dist/, data/, sample-data/, Sample-Data/,
+  *.xlsx, *.xls, *.docx, *.doc, *.db(-wal/-shm). Also Training-Video/ and *.mp4/*.mov/*.m4v (the training video shows real students). Never commit or paste real student data anywhere external.
+- UI: clean, large text (17px base), non-technical staff, sidebar nav, Chrome/Edge/Safari.
+
+## Layout
+```
+server/index.js          HTTP server: static dist/ + JSON API, auth gate, CSRF header check, logging (data/logs/server.log)
+server/http.js           tiny Router, body reader, static file serving
+server/db.js             all/get/run/exec/transaction for BOTH backends (SQLite or Supabase), migrations runner, writeCount()
+server/pg-translate.js   SQLite-dialect SQL -> PostgreSQL (?->$n, :name, datetime('now'), IS [NOT] x, camelCase aliases quoted, RETURNING id)
+server/pg-worker.js      worker thread holding the Supabase connection; main thread waits (Atomics) so queries stay synchronous
+server/migrations-pg/    Supabase migrations (001 = whole layout = SQLite 001-005; 002 = anon may read keep_awake; 003 = payroll_note (= SQLite 006);
+                         004 = keep_awake_ping(); 005 = anon may execute ONLY keep_awake_ping). Numbering is
+                         separate from SQLite's. A schema change needs a file in BOTH folders.
+server/supabase.js       copy SQLite file <-> Supabase (first switch-over, backups, restore), hourly keep-awake
+server/live.js           live updates: /api/events (Server-Sent Events) + Postgres LISTEN/NOTIFY between computers
+scripts/supabase.js      status | backup | restore <backup file>  (restore replaces everything in Supabase, asks YES)
+server/migrations/NNN_*.sql   numbered migrations, each run once (schema_migrations table). NEVER edit an applied one.
+server/auth.js           scrypt hashing, DB-backed sessions (cookie mech_session, 7 days, HttpOnly, SameSite=Lax)
+server/backup.js         backups + schedule
+server/util.js           clean(), stripTitle(), parseDay(), normalizeTime(), DAYS
+server/excel/importer.js parseWorkbook → buildPlan (preview) → applyPlan (one transaction)
+server/excel/exporter.js export sheets (re-importable)
+server/routes/*.js       auth+users, data (students/mechanchos/rooms), templates (+slots), admin (import/export/backups/dashboard)
+src/                     React app; hash routing (#/students); pages in src/pages; shared UI in src/components/ui.jsx
+scripts/supervisor.js    keep-alive wrapper used by the Windows task
+scripts/dev.js           npm run dev: node --watch server + vite (5173, proxies /api to 3000)
+scripts/reset-password.js emergency password reset from the server console
+scripts/needs-build.js    exit 1 if dist/ is missing or older than src/ (used by the .bat files so a re-copied folder is rebuilt)
+scripts/windows/autostart.ps1  install|uninstall|stop|start|status for task + firewall (called by the .bat files)
+*.bat                    START-APP, INSTALL-AUTOSTART, UNINSTALL-AUTOSTART, MAKE-OFFICE-SHORTCUT, UPDATE-APP (CRLF!)
+START-APP-MAC.command    Mac double-click launcher
+```
+
+## Conventions / decisions
+- All mutating API requests must send header `X-Requested-With: mechaneches` (CSRF protection); `src/api.js` does this.
+- Every API route requires login unless registered with `{ public: true }`.
+- Errors shown to users are plain-English messages thrown as `bad('...')` / `HttpError`.
+- Times stored as `'HH:MM'` 24h. **Input rule: hours 1–6 without AM/PM are PM** ("1:10" = 13:10). Excel time
+  values/Date objects are read via UTC hours. Display as "1:10 PM".
+- Days: `day_of_week` 0=Sunday … 4=Thursday. USER (Dec 2026): NO meetings on Friday — `SCHOOL_DAYS` (src/api.js) for every
+  day list/grid/choice, server accepts 0..4 only, week labels end Thursday. `DAYS` (still 6 names) is only for naming dates.
+  The schedule (Dashboard + week Schedule tab) AND the printed notice board always show Sun–Thu; empty days say
+  "No meetings today". Mechaneches pages print with 10mm @page margin + 8mm padding (Safari ignores @page margins).
+- Mechaneches: `short_name` (e.g. "Levy", unique, used in DATA TAB) + `display_name` ("Mrs. Levy", for printouts).
+  Linking "Mrs. Levy" → "Levy" strips titles: Mrs, Mr, Ms, Miss, Rebbetzin, Rabbi, Morah, Moreh, Dr.
+- STUDENTS have no active/inactive any more (USER, Dec 2026: a girl who leaves is deleted; the `active` column stays, always 1;
+  an Active column in Excel is ignored; not exported). Mechanchos/rooms/staff can still be deactivated. Permanent delete
+  history stays intact via meeting snapshots. USER (Dec 2026): girls can NEVER be deleted one by one (no button, no
+  DELETE /api/students route) — only the new-school-year wizard removes girls not on the new list.
+  Templates and template slots can be deleted.
+- Students' `additional_info` is sensitive: office-only, excluded from Excel export unless "include sensitive" ticked,
+  never on printouts.
+- .bat/.ps1 files must keep CRLF line endings (`.gitattributes`). Avoid unescaped `(` `)` inside `if (...)` blocks in .bat.
+- node_modules is platform-specific (vite/esbuild/rollup native parts). The launchers delete and reinstall a foreign one:
+  Windows .bat files check `node_modules\.bin\vite.cmd`; the Mac launcher checks `.bin/vite` + `@rollup/*darwin*`.
+- Firewall rule opens TCP 3000 for **Private and Domain** profiles (school PCs are often domain-joined), not Public.
+
+## Weekly scheduling (stage 2) — server/scheduling.js, server/routes/weeks.js, src/pages/Weeks.jsx + Week.jsx
+- Tables (migration 002): `weeks` (week_start = Sunday, status draft/finalized/published, template_id, source app/import),
+  `week_slots` (the week's own copy of the template: is_added / is_changed / is_removed flags, template_slot_id),
+  `meetings` (snapshots of student name, class, Mechaneches name, room, date, time; assigned_mechaneches_id at booking;
+  is_request; status scheduled/completed/rs/rsa; actual_date; rs_reason student_absent/mechaneches_absent/other; rs_note).
+- Workflow: "Prepare a new week" (pick any day → its Sunday; template; optional per-day other template e.g. Rosh Chodesh)
+  → step 1 Availability (week-only changes; checkbox "also change the regular template from now on" edits the template;
+  other prepared weeks unaffected because each week has its own copy) → step 2 Booking (two-sided screen) →
+  step 3 Schedule & status (hang-up layout Time | Student | Teacher, print, mark Completed/RS one by one — USER removed "All done").
+- Week status: only **draft** weeks allow slot/booking changes ("Back to draft" to edit). Status marking always allowed.
+- LAST-MINUTE CHANGES (any status, no "back to draft"): Schedule tab → "Edit this week". Click a girl → move / put a
+  different girl in the slot / take her off; click "+ add" on an open slot → add a girl. API: `lastMinute: true` on
+  POST /api/meetings and PUT /api/meetings/:id (move); POST /api/meetings/:id/bump {rsReason, rsNote} and
+  /replace {studentId, rsReason, rsNote, force}. A girl taken off = meeting becomes RS with the reason, `week_slot_id`
+  set NULL (slot freed), note "Taken off this week (last-minute change)"; shown crossed out, not printed.
+  Edit mode shows all days Sun-Fri, each with "+ Add" -> one window: time, Mechaneches, room, girl -> POST
+  /api/weeks/:id/slots {lastMinute: true, studentId, force} creates the slot AND books her in one transaction.
+  Weeks with Completed/RS meetings can't be deleted.
+  Edit mode: the TIME of each row is a button → "Change the time" → PUT /api/week-slots/:id/time {time} (any week status;
+  marks the slot changed, her meeting follows, template untouched; refuses a 2nd slot for the same Mechaneches + day + time)
+  or PUT /api/meetings/:id/time for slot-less (imported) meetings. The grid re-sorts on reload; shows in "Changed since the last print".
+- Booking rules (409 `needsConfirm` + `warnings[]`, client re-sends with `force`): student already booked this week;
+  Mechaneches ≠ student's assigned (→ recorded as is_request "Requested by X", also shown on her own Mechaneches's list);
+  same room + day + time already booked. Hard blocks: slot already booked, slot removed, inactive student, non-draft week.
+- Priority (per week being scheduled): last completed = max(actual_date|meeting_date) of completed meetings before week end;
+  weeksSince = whole weeks between the Sunday of that date and this week's Sunday. High = never met / ≥4 weeks /
+  latest meeting before this week was RS(A) with no completed meeting after it. Approaching = 3 weeks. Low = ≤2.
+  Sort: needs-RS first, then high/approaching/low, never-met first, most weeks first, last name.
+- Imported meetings have no slot; when the week is prepared they're attached to the slot with the same day+time+Mechaneches
+  (attachMeetings); the rest still show in step 3.
+
+## School years (migration 003, server/years.js, server/routes/years.js, src/pages/SchoolYear.jsx)
+- `school_years(name, start_date)`; current year starts at MAX(start_date) (`currentYearStart()`, '0000-01-01' if none).
+  Everything dated before it is ARCHIVED: excluded from priorities, Students page counts/history, weeks list, prev-week,
+  current "Past meetings" export; weeks before it can't be opened. Still downloadable per year (Settings → Past school years,
+  `/api/export/meetings?from=&to=&name=`).
+- Settings → "Start a new school year" wizard (USER DECISIONS): step 1 = download this year's meetings
+  (/api/export/yearend = 2 tabs "Meetings - done" (completed only) + "Meetings - all", tracker layout). The start button is
+  disabled until clicked AND the server refuses /api/years/confirm unless yearend was downloaded in the last 2 days
+  (app_settings 'yearend_download', years.js); step 2 = upload new girls list (any student format) →
+  ALL weeks + meetings before the new start are DELETED (user decision Dec 2026, was "archived"; the `newyear` backup keeps them); returning girls matched by full name and updated; girls NOT in the file are DELETED
+  (meetings.student_id is nullable ON DELETE SET NULL since migration 003; archived meetings keep the snapshot name);
+  templates, rooms, Mechanchos, users kept; templates/history in the file are ignored. Backup reason `newyear` first.
+  Must tick "I checked the list" when girls will be removed.
+- `transaction()` in db.js is nesting-safe (inner calls join the outer one).
+
+## Excel import rules
+- Export "Meeting Tracker" sheet (`/api/export/meetings`, also in "all") = LIKE THE MASTER GRID'S MEETING TRACKER (user request):
+  ONE alphabetical list by last name (Name | Class | Mechaneches coloured), one row per girl with all her meeting
+  dates ("Oct. 12") across the row, oldest first (user said: not by class). Plain = happened, "RS" red (reason in a cell note), "?" orange = not marked.
+  CURRENT SCHOOL YEAR ONLY; past = date <= today OR already marked. Archived years (Settings, `?from=&to=`) use the same
+  layout built from the meetings' snapshot names. Student history list on the Students page = all years.
+  USER DECISION: the long-term record is only DATE + WHETHER IT HAPPENED (+ student, class, Mechaneches, RS reason).
+  No time / day / period / room in history views or this export. (Times stay in the DB because booking needs them.) The importer skips sheets whose name starts with "meeting".
+- **"Yearly Schedule"** (history): column blocks side by side, each starting at a "Period" header
+  (Period | Time | Student | Class | Teacher | Date | Room | [Room] | Attended); row 2 = "WEEK n- November 22nd".
+  Year inferred as the one nearest today; week = Sunday of that date. Attended: y → completed (actual = date),
+  RS → rs (reason other, note "Imported from Excel"), RSA → rsa, blank → scheduled. Students matched by full name;
+  unknown names are skipped with a warning (the sample had one misspelled name).
+  Re-import is idempotent (same student + date + time = existing; only scheduled → marked is updated).
+  Imported weeks get status published (draft if in the future), source 'import'. Sample: 315 meetings, 8 weeks
+  (Oct 4 – Nov 22, 2026), 312 imported (226 completed, 2 RS, 84 unmarked).
+- Original workbook: sheet **"DATA TAB"** = Order | First | Last | AM Class | First, Last (formula) | Mechaneches(short).
+  Sheet **"TEMPLATE"** (only that exact name — "Weekly Merging Schedule" has the same columns but is a weekly schedule):
+  day names alone in column A start a day; "WEEK n- …" rows skipped; slot rows = Period(A) Time(B) Teacher(E) Room(G)
+  (column positions found from header if present). Goes into template **"Regular"** (name editable in preview).
+- App exports: sheets "Students", "Mechanchos" (Short Name…), "Rooms", "Template Slots" (Template, Day, Period, Time…).
+- **Simple student list (any sheet name):** header row with a full-name column (Name / Girl's Name / Student / Full Name…)
+  + a Mechaneches column (any header starting "mechan", not "…display…") + Class. Unnamed sheets need all three, so
+  Meeting Tracker / weekly-schedule sheets aren't mistaken for student lists. Full name split at the last space
+  ("Rivka Leah Gold" → "Rivka Leah" + "Gold"); "Last, First" also accepted; one-word names skipped with a warning;
+  new names with 3+ words get a "check the split" warning. Mechaneches written with a title ("Mrs. Levy") is stripped to
+  the short name, and the full text becomes the display name of a newly created Mechaneches. Only the first student sheet is used.
+- Students matched by whole name "first last" (case/space-insensitive, so the first/last split doesn't matter).
+  Missing Additional Info column = leave existing info untouched.
+- Importing a template **replaces** all slots of the template with the same name.
+- Mechanchos/rooms referenced by students/slots are created automatically.
+- Preview (`/api/import/preview`) keeps the parsed file in memory 30 min (token); confirm re-plans against the current DB,
+  makes a backup, then applies in one transaction.
+- Ignored: "Meeting Tracker", "Weekly Merging Schedule", "Student Schedule - Hang up" (layouts/merge sources, not new data).
+- Sample workbook result (verified): 176 students, 10 Mechanchos,
+  4 rooms (Mechaneches Room 1/2/3 + an office),
+  66 slots (Sun 8, Mon 33, Tue 16, Wed 9). Export→re-import yields zero changes.
+
+## Stage plan
+1. **Data management — DONE.** Office logins (first-run setup, add/deactivate users, reset passwords),
+   students, Mechanchos, rooms, named weekly availability templates (slots by day; copy day; copy template),
+   Excel import with preview + export, backups, placeholder dashboard with counts, settings.
+   Weekly Template page is laid out like the "Student Schedule - Hang up" sheet (days side by side).
+2. **Weekly scheduling & availability — DONE** (+ two items pulled forward from stage 3 at the user's request:
+   simple Completed/RS marking, and importing meeting history from "Yearly Schedule"). See "Weekly scheduling" below.
+   Not yet: notes/reminders/special requests in the week prep panel (stage 3), "covering" for another Mechaneches.
+3. **Notes & reminders — DONE** (migration 005, server/routes/notes.js, src/components/Notes.jsx, src/pages/Notes.jsx): note =
+   text + optional girl / Mechaneches / date + temporary|ongoing + status pending|ongoing|postponed|completed|irrelevant.
+   Every field is optional (at least one of text / girl / Mechaneches / date). Trash button on each note = permanent delete.
+   Shown automatically: Dashboard + every week page = open notes dated in that week OR with no date; "Add a meeting" for a
+   day = notes dated that day; Booking = selected Mechaneches's notes above her slots, a girl's notes under her name;
+   girl's record = her notes. Notes page: Open/Done/All, search, print.
+   Writing a note never changes the schedule. Still open from stage 3: covering for another Mechaneches, meeting search.
+   Was planned as: full tracker views with search/filter by student, Mechaneches, date range, status;
+   covering for another Mechaneches; notes & reminders (pending/completed/ongoing/postponed/no longer relevant),
+   shown automatically when relevant (week prep, student, Mechaneches, dashboard); print notes.
+   Possibly import "Meeting Tracker" sheet (free-text dates like "Oct.12"; mostly duplicates Yearly Schedule).
+4. **Publishing — DONE** (details in "Publishing" below). Was planned as: notice-board schedule (Day → Mechaneches → time), changes after publishing highlighted,
+   student passes 8 per page (layout in `Sample-Data/Mechaneches Meetings pass MM new.docx`: Date, Class,
+   "Dear {Student}, You have a meeting with {teacher} in {Room} at {Time}. Please show the pass to the teacher as you
+   leave the classroom. (If the door is closed please knock.)"), per-Mechaneches daily schedules with check boxes,
+   print/PDF (browser print), reprint with statuses.
+5. **Reports — DONE** (server/routes/reports.js, src/pages/Reports.jsx): Payroll (USER, Dec 2026) = TIME per Mechaneches per
+   day: first booked meeting → last booked meeting start + 15 min (unbooked slots, girls taken off and future days don't
+   count). Whole day paid even if some meetings were "RS – Mechaneches absent" (listed); ALL of them = "Didn't come" (times
+   shown, 0 paid). One explanation box per meeting (meetings.payroll_note, SQLite 006 / PG 003, PUT
+   /api/meetings/:id/payroll-note, saved on blur). Mechaneches filter. Excel: sheets Payroll (totals) + Days (remarks).
+   Before: COMPLETED meetings per Mechaneches who held them, by actual date, for a date range (presets: this/last week, this/last month, school year,
+   custom); Meetings = filter by dates, status, Mechaneches, girl; columns Date | Period | Name | Class | Mechaneches | Met with | Status. Screen + Excel + print. Was planned as: by student/Mechaneches/all, date filters (week/month/year/custom), status filters, payroll =
+   completed meetings only, Excel/PDF/print.
+6. **Permissions & advanced:** finer access levels, confidentiality, optional email.
+
+Historical records must never be overwritten when current data changes (later stages should snapshot names/class/
+Mechaneches on meeting rows).
+
+## Design (UI)
+- USER PREFERENCE: as few words as possible, no explanation paragraphs / "how it works" boxes / subtitles, no number
+  boxes (stat rows) on the Dashboard or week page, light (not bold) text. Short labels ("High", "Room 1"). Show the last-met DATE ("Last met Oct 12"), never "N weeks ago".
+- Palette/tokens in `:root` of `src/styles.css` (navy sidebar, blue primary #1f5fae, soft status colors). System font stack.
+- Icons: `src/components/Icon.jsx` (inline SVG line icons, no emoji, no icon library). Logo: `src/components/Logo.jsx`.
+- Hang-up-sheet layout = `src/components/SheetGrid.jsx` (+ Templates.jsx WeekGrid): each day is a card; cards wrap
+  (`auto-fill, minmax(Npx, 1fr)`) on narrow screens; print forces all days in one row, landscape. Rows never wrap;
+  rooms shown short ("Room 2") with full name in the tooltip (`shortRoom`).
+- `[hidden] { display: none !important }` is required (buttons are display:inline-flex; hidden submit buttons in forms).
+- Booking screen: each side scrolls inside its own sticky panel.
+- Girl pickers (Booking list, All students, Add a meeting, last-minute): each girl has an "All meetings" link that opens her
+  whole history (all years) inline (`PastMeetings` from Students.jsx). Add-a-meeting / last-minute picker: with a
+  Mechaneches chosen, only HER girls + "+ Other girls (n)" button; searching shows everyone.
+- Day headings on screen use `sheetDayShort` ("Wednesday- Nov 25th"), one line, so all day columns line up; print
+  documents keep the full `sheetDayLabel`.
+- Week page: NO number boxes (user removed them); only the yellow reminders (RS to reschedule, previous week not marked)
+  and only when they apply.
+- Availability / template grids (internal): short Mechaneches name (title in tooltip), columns Time | Mechaneches | Room,
+  booked = green dot (tooltip = girl), week changes shown by row colour + legend (no per-row badges), "+" icon to add.
+  Tested at ~1250px window width (user's browser is narrower than 1440). `SHOT_W=1250` for scripts/screenshots.mjs.
+- Day grids are COMPACT and always one row (all days side by side, `repeat(n, minmax(0,1fr))`, small text, names may wrap) —
+  the user wants the whole week on one line like the Excel hang-up sheet. Schedule status column is a tiny mark (✓ / RS / •).
+- Dashboard = only THIS week: summary numbers + the week schedule (click to mark Completed/RS) + "Edit this week"
+  (opens `#/weeks/ID?tab=booking|schedule`) + next week button. Week page reads `?tab=`.
+- Sidebar (user request) = daily work only: Dashboard, Weekly Scheduling, Notes, Students, Reports, Settings. The sidebar "Print"
+  page (#/publish) is hidden (user, Dec 2026): each week row in Weekly Scheduling has a Print button → #/weeks/ID?tab=publish. ALL SETUP is in
+  Settings tabs (`#/settings/<tab>`): students (add/edit), mechanchos, rooms, template, staff (add, reset,
+  DELETE, own password), excel (import + export), year, backups. Old pages (#/mechanchos, #/rooms, #/templates, #/import,
+  #/export) still work but are hidden from the sidebar. Permanent DELETE endpoints for mechanchos/rooms/users (NOT students):
+  links are set NULL; past meetings keep snapshot names. Can't delete yourself or the last active user.
+- Students page has "Add a student" and "Change classes" (end of semester; USER: the school MIXES classes every semester, so
+  no whole-class renaming): upload Excel with Name + Class (header row in first 10 rows, any sheet; full name / "Last, First" /
+  First+Last; matched by whole name; empty class cell = unchanged) → POST /api/students/classes/preview (saves nothing) fills
+  the single-girls list (yellow = changes, editable) → Save → POST /api/students/classes {changes:[{id,className}]}. A class change (also the single edit form) updates
+  class_name on her not-yet-happened scheduled meetings (date >= today); past meetings keep the old class.
+- Students page = like the Master Grid's Meeting Tracker (USER, Dec 2026): Name | Class | Mechaneches (own colour) | all her
+  meeting dates this school year across the row, oldest first (GET /api/students/tracker, one query): YELLOW = happened,
+  red "RS" (reason in tooltip), grey "?" = past but not marked, dashed blue = booked (future). No Mechaneches colours (user).
+  Narrow fixed Name/Class/Mechaneches columns so ~8 dates fit on one line. Click a row = edit her. Sort/filter kept.
+
+## Publishing (stage 4) — migration 004, server/publishing.js, src/pages/Print.jsx, Week.jsx PublishTab
+- USER REQUEST: the word "publish" is NOT shown anywhere. Sidebar / step 4 / buttons say "Print"; status `published` is shown
+  as "Printed". There is no Publish button: clicking "Print / Save as PDF" on the NOTICE BOARD saves the snapshot
+  (POST /api/weeks/:id/publish) after the print dialog; later changes are listed on the Print tab ("Changed since the last
+  print") and highlighted on the next board print. Print tab = 3 cards only (Notice board, Student passes, Mechaneches pages).
+- Week step 4 "Print & publish". Publish = snapshot of active meetings in `week_publications` (version 1, 2, …) + week status
+  published. `changesSince()` compares with the latest snapshot: added / changed (day, time, Mechaneches, room) / cancelled
+  (RS or removed; `movedTo` if the girl has another active meeting that week). Header "Publish…" opens step 4.
+- Print pages: `#/print/<weekId>/<board|passes|mechanchos>?options` — rendered WITHOUT the sidebar (App.jsx), own
+  `@page` via an injected <style> (A4 default, Letter option saved in localStorage). Preview on screen, then browser Print /
+  Save as PDF. Options: board `changes=1` (yellow NEW/CHANGED, crossed CANCELLED) `status=1`; passes `days=0,1` `only=changed`
+  `per` (default 10; the 8/10 choice was removed from the screen at the user's request) `sort=class|time`; mechanchos `mech=<id>` `status=1`.
+- Passes copy the Word mail-merge (A4, 2 columns, dotted cut lines): "Date: Nov. 15" + class (bold, right), "Dear <name
+  underlined>," … text in a formal serif (Georgia/Cambria/Palatino…, USER Dec 2026); only the girl's NAME stays handwritten ("Ink Free" /
+  Segoe Print / Bradley Hand…, `.pass-name`); nothing downloaded. Always 10 per page
+  (= the Word file; user removed the 8-per-page option). Each pass auto-shrinks its text if it would overflow.
+- Mechaneches schedule: one page each — per day Time | Student | Class | Room | Met (tick box) | Comments, "Requested"
+  note, 6 ruled lines for comments/requests. Verified with real PDFs (Chrome printToPDF): page counts and sizes correct.
+
+## Supabase (stage "online data", Dec 2026)
+- Switch on: put the Session pooler address (`postgresql://postgres.<ref>:<password>@aws-…pooler.supabase.com:5432/postgres`) in
+  `data/supabase.txt` and restart. Leftover `[ ]` around the password are removed automatically. No valid address = SQLite.
+  First start with an EMPTY Supabase: creates the tables, copies data/mechaneches.db up, renames the local file to
+  `mechaneches-before-supabase-<date>.db`, makes a backup (reason `supabase`). Supabase with data: used as is.
+- Same SQL for both: write SQLite-style SQL; the translator handles the differences. Use explicit tie-breakers in ORDER BY
+  (`, x.id`) because PostgreSQL returns ties in any order. Aliases in camelCase are fine (quoted automatically).
+  PG side has helper functions: collation `nocase` (case-insensitive, like COLLATE NOCASE), `sum(boolean)`, `json_array_length(text)`, `mech_now()`.
+- Certificate: `server/supabase-ca.crt` (Supabase Root 2021 CA, public, valid to 2031; `pgSsl()` in db.js) — both connections
+  (worker + live.js listener) verify the server. Missing file = encrypted but unverified. Tested: wrong CA is refused.
+- Every table has Row Level Security ON with no policies (Supabase's public API can't read anything); the app connects as the
+  owner. Only `keep_awake` (one date) is readable by the public key, for the outside keep-awake ping.
+- Free plan pauses after ~7 days without activity: the app updates `keep_awake` hourly while any computer runs it; for long
+  vacations cron-job.org (user's free account) calls POST https://<ref>.supabase.co/rest/v1/rpc/keep_awake_ping (body {},
+  header `apikey: <publishable key>`) daily. The function (SECURITY DEFINER, no parameters) only sets keep_awake.outside_ping
+  = now. Dashboard shows a yellow line if outside_ping is > 3 days old (never pinged = no warning) (`keepAwakeLate`).
+  New Supabase projects grant anon NOTHING; pg 002 = SELECT on keep_awake; 005 = no function except the ping.
+  Verified Dec 2026: publishable key gets 401 on every school table, on direct writes, and on other functions.
+- Speed: every query is one trip to Frankfurt (~70 ms). Avoid one-query-per-row loops in screens; combine counts into one query
+  (see WEEK_COUNTS / weekSummariesFrom, dashboard). `MECH_DEBUG_SQL=1` logs queries + ms per request. Sessions are cached 30 s,
+  currentYearStart() 2 s (and after any local write).
+- Unreachable / paused: requests get 503 with a plain-English message (OFFLINE_MESSAGE); start-up retries every 30 s.
+- Live updates: any request that changed data (writeCount) -> `dataChanged(X-Tab-Id)` -> SSE to this server's browsers + pg_notify to the
+  others. Browser: src/live.js; useLoad() reloads quietly on a change (skips the tab that made it).
+- Tested (Dec 2026, Mumbai test project, made-up names): 51 GET screens + 4 Excel files and a 64-step write sequence
+  identical between SQLite and Supabase; new school year, import, backup, restore, live updates between two servers.
+
+## Restart detection
+- `server/selfcheck.js`: if any file under server/ is newer than the running process, `/api/auth/status` returns
+  `restartNeeded: true` and the UI shows a yellow "The app was updated, please restart" banner. Unknown API routes return a
+  plain-English "please restart the app" message. (The user often refreshes the browser without restarting the server.)
+
+## Testing tips
+- Visual check: `scripts/screenshots.mjs` (headless Chrome over CDP; instructions at the top of the file). Never kill
+  processes by name (`pkill node`) — the user may have the real app running; kill test processes by PID.
+- Use a scratch DB: `MECH_DATA_DIR=/some/tmp PORT=3999 node server/index.js`.
+- API needs cookie + `X-Requested-With: mechaneches` header for POST/PUT/DELETE.
+- Windows scripts can't be executed on the Mac — test them on the Windows PC.

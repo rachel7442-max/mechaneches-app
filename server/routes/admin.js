@@ -1,0 +1,119 @@
+// Import / export, backups, dashboard.
+import crypto from 'node:crypto';
+import os from 'node:os';
+import { get, backend } from '../db.js';
+import { markYearEndDownloaded } from '../years.js';
+import { bad, HttpError, readBody, sendFile } from '../http.js';
+import { parseWorkbook, buildPlan, applyPlan, publicPlan } from '../excel/importer.js';
+import { buildExport } from '../excel/exporter.js';
+import { makeBackup, listBackups } from '../backup.js';
+import { sundayOf, addDays, today } from '../dates.js';
+import { weekSummariesFrom } from '../scheduling.js';
+
+// Uploaded files waiting for "Confirm" (kept in memory for 30 minutes).
+const pending = new Map();
+const PENDING_MS = 30 * 60 * 1000;
+function cleanupPending() {
+  for (const [k, v] of pending) if (Date.now() - v.at > PENDING_MS) pending.delete(k);
+}
+
+function importOptions(body = {}) {
+  return {
+    markMissingInactive: !!body.markMissingInactive,
+    importTemplates: body.importTemplates !== false,
+    importHistory: body.importHistory !== false,
+    templateNames: body.templateNames && typeof body.templateNames === 'object' ? body.templateNames : {},
+  };
+}
+
+function weekInfo() {
+  const thisStart = sundayOf(today());
+  const both = weekSummariesFrom(thisStart);
+  const pick = start => both.find(w => w.weekStart === start) || null;
+  return { today: today(), thisWeekStart: thisStart, thisWeek: pick(thisStart), nextWeekStart: addDays(thisStart, 7), nextWeek: pick(addDays(thisStart, 7)) };
+}
+
+/** Supabase: the outside keep-awake ping (cron-job.org) last came more than 3 days ago -> its date, else null.
+ *  Never pinged yet = not set up = no warning. */
+function keepAwakeLate() {
+  if (backend !== 'supabase') return null;
+  try {
+    const t = get('SELECT outside_ping AS t FROM keep_awake WHERE id = 1')?.t;
+    if (!t) return null;
+    return Date.now() - Date.parse(t.replace(' ', 'T') + 'Z') > 3 * 24 * 3600 * 1000 ? t.slice(0, 10) : null;
+  } catch { return null; }
+}
+
+export default function register(r) {
+  r.get('/api/dashboard', () => ({
+    // all the counts in one question to the database
+    ...get(`SELECT
+      (SELECT COUNT(*) FROM students WHERE active = 1) AS "activeStudents",
+      (SELECT COUNT(*) FROM students WHERE active = 0) AS "inactiveStudents",
+      (SELECT COUNT(*) FROM students WHERE active = 1 AND mechaneches_id IS NULL) AS "studentsWithoutMechaneches",
+      (SELECT COUNT(*) FROM mechanchos WHERE active = 1) AS "activeMechanchos",
+      (SELECT COUNT(*) FROM rooms WHERE active = 1) AS "activeRooms",
+      (SELECT COUNT(*) FROM availability_templates) AS templates,
+      (SELECT COUNT(*) FROM template_slots) AS "templateSlots"`),
+    lastBackup: listBackups()[0] || null,
+    keepAwakeLate: keepAwakeLate(),
+    ...weekInfo(),
+  }));
+
+  // Step 1: upload the file -> preview of what would change. Nothing is saved yet.
+  r.post('/api/import/preview', async ({ req, query }) => {
+    cleanupPending();
+    const buffer = await readBody(req, 25 * 1024 * 1024);
+    if (!buffer.length) throw bad('The file is empty.');
+    const parsed = await parseWorkbook(buffer);
+    const token = crypto.randomBytes(16).toString('hex');
+    pending.set(token, { parsed, at: Date.now(), fileName: String(query.get('name') || 'file.xlsx') });
+    const options = importOptions({});
+    return { token, fileName: pending.get(token).fileName, sheetsUsed: parsed.sheetsUsed, plan: publicPlan(buildPlan(parsed, options)) };
+  }, { rawBody: true });
+
+  // Re-calculate the preview when the user changes an option.
+  r.post('/api/import/replan', ({ body }) => {
+    const p = pending.get(body.token);
+    if (!p) throw new HttpError(410, 'This preview has expired. Please choose the file again.');
+    return { plan: publicPlan(buildPlan(p.parsed, importOptions(body))) };
+  });
+
+  // Step 2: confirm -> back up the database, then apply all changes in one transaction.
+  r.post('/api/import/confirm', ({ body }) => {
+    const p = pending.get(body.token);
+    if (!p) throw new HttpError(410, 'This preview has expired. Please choose the file again.');
+    const options = importOptions(body);
+    const backup = makeBackup('import');
+    const plan = buildPlan(p.parsed, options); // fresh plan in case data changed since the preview
+    const result = applyPlan(p.parsed, plan, options);
+    pending.delete(body.token);
+    return { result, backup };
+  });
+
+  r.get('/api/export/:what', async ({ params, query, res }) => {
+    const what = params.what;
+    if (!['students', 'mechanchos', 'rooms', 'templates', 'meetings', 'all', 'yearend'].includes(what)) throw bad('Unknown export.');
+    // Past meetings of an archived school year: ?from=YYYY-MM-DD&to=YYYY-MM-DD&name=2026-2027
+    const iso = v => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+    const from = iso(query.get('from')), to = iso(query.get('to'));
+    const buffer = await buildExport(what, { includeSensitive: query.get('sensitive') === '1', from, to });
+    const d = new Date();
+    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const label = { students: 'Students', mechanchos: 'Mechanchos', rooms: 'Rooms', templates: 'Weekly Templates', meetings: 'Past Meetings', all: 'All Data', yearend: 'Meetings end of year' }[what];
+    if (what === 'yearend') markYearEndDownloaded(); // a new school year can only start after this
+    const yearName = (query.get('name') || '').replace(/[^0-9-]/g, '');
+    if (yearName) { sendFile(res, buffer, `Mechaneches ${label} ${yearName}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); return; }
+    sendFile(res, buffer, `Mechaneches ${label} ${date}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  });
+
+  // The address other office computers use ("localhost" only works on this computer itself).
+  r.get('/api/server-info', () => {
+    const port = Number(process.env.PORT) || 3000;
+    const ips = Object.values(os.networkInterfaces()).flat().filter(a => a && a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')).map(a => a.address);
+    return { name: `http://${os.hostname().replace(/\.local$/, '')}:${port}`, numbers: ips.map(ip => `http://${ip}:${port}`) };
+  });
+
+  r.get('/api/backups', () => ({ backups: listBackups(), backend }));
+  r.post('/api/backups', () => ({ file: makeBackup('manual'), backups: listBackups(), backend }));
+}

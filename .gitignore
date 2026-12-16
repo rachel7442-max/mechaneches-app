@@ -1,0 +1,28 @@
+# Dependencies and build output
+node_modules/
+dist/
+
+# SCHOOL DATA - must never go to GitHub
+data/
+sample-data/
+Sample-Data/
+*.xlsx
+*.xls
+*.docx
+*.doc
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+
+# Training videos show real student names - never commit them
+Training-Video/
+*.mp4
+*.mov
+*.m4v
+
+# System files
+.DS_Store
+Thumbs.db
+*.log
+

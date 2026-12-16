@@ -1,0 +1,171 @@
+import React, { useState } from 'react';
+import { api, addDays, dayOf, shortDate, formatTime, STATUS, RS_REASONS, DAYS } from '../api.js';
+const DAYS_SHORT = DAYS.map(d => d.slice(0, 3));
+import { useLoad, ErrorBox, Loading, toast } from '../components/ui.jsx';
+import Icon from '../components/Icon.jsx';
+
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const TODAY = iso(new Date());
+
+/** Date presets -> [from, to] */
+function presetRange(p, yearStart) {
+  const t = new Date(), y = t.getFullYear(), m = t.getMonth();
+  const sunday = addDays(TODAY, -dayOf(TODAY));
+  switch (p) {
+    case 'week': return [sunday, addDays(sunday, 6)];
+    case 'lastweek': return [addDays(sunday, -7), addDays(sunday, -1)];
+    case 'month': return [iso(new Date(y, m, 1)), iso(new Date(y, m + 1, 0))];
+    case 'lastmonth': return [iso(new Date(y, m - 1, 1)), iso(new Date(y, m, 0))];
+    case 'year': return [yearStart, TODAY];
+    default: return null;
+  }
+}
+
+export default function Reports() {
+  const { data: years } = useLoad('/api/years');
+  const { data: mechData } = useLoad('/api/mechanchos');
+  const { data: stData } = useLoad('/api/students');
+  const [kind, setKind] = useState('payroll');
+  const [preset, setPreset] = useState('month');
+  const [custom, setCustom] = useState([addDays(TODAY, -30), TODAY]);
+  const [mech, setMech] = useState('');
+  const [student, setStudent] = useState('');
+  const [status, setStatus] = useState('all');
+
+  const t = new Date();
+  const yearStart = years && years.currentStart !== '0000-01-01' ? years.currentStart : iso(new Date(t.getMonth() >= 7 ? t.getFullYear() : t.getFullYear() - 1, 7, 1));
+  const [from, to] = presetRange(preset, yearStart) || custom;
+  const qs = new URLSearchParams({ from, to, mechanechesId: mech, ...(kind === 'meetings' ? { status, studentId: student } : {}) });
+  const url = `/api/reports/${kind}?${qs}`;
+
+  return (
+    <>
+      <div className="page-head">
+        <div><h1>Reports</h1></div>
+        <div style={{ display: 'flex', gap: 10 }} className="no-print">
+          <a className="btn" href={`/api/reports/${kind}.xlsx?${qs}`} download><Icon name="download" size={18} /> Excel</a>
+          <button onClick={() => window.print()}><Icon name="print" size={18} /> Print</button>
+        </div>
+      </div>
+
+      <div className="tabs no-print">
+        <button className={kind === 'payroll' ? 'active' : ''} onClick={() => setKind('payroll')}>Payroll</button>
+        <button className={kind === 'meetings' ? 'active' : ''} onClick={() => setKind('meetings')}>Meetings</button>
+      </div>
+
+      <div className="toolbar no-print">
+        <select value={preset} onChange={e => setPreset(e.target.value)} aria-label="Dates">
+          <option value="week">This week</option><option value="lastweek">Last week</option>
+          <option value="month">This month</option><option value="lastmonth">Last month</option>
+          <option value="year">School year</option><option value="custom">Choose dates…</option>
+        </select>
+        {preset === 'custom' && <>
+          <input type="date" value={custom[0]} onChange={e => setCustom([e.target.value, custom[1]])} style={{ width: 'auto' }} aria-label="From" />
+          <input type="date" value={custom[1]} onChange={e => setCustom([custom[0], e.target.value])} style={{ width: 'auto' }} aria-label="To" />
+        </>}
+        <select value={mech} onChange={e => setMech(e.target.value)} aria-label="Mechaneches">
+          <option value="">All Mechanchos</option>
+          {(mechData?.mechanchos || []).map(m => <option key={m.id} value={m.id}>{m.displayName}</option>)}
+        </select>
+        {kind === 'meetings' && <>
+          <select value={status} onChange={e => setStatus(e.target.value)} aria-label="Status">
+            <option value="all">All</option><option value="completed">Completed</option>
+            <option value="scheduled">Scheduled</option><option value="rs">RS</option>
+          </select>
+          <select value={student} onChange={e => setStudent(e.target.value)} aria-label="Student">
+            <option value="">All girls</option>
+            {(stData?.students || []).map(s => <option key={s.id} value={s.id}>{s.lastName}, {s.firstName}</option>)}
+          </select>
+        </>}
+      </div>
+
+      <div className="report-title">{kind === 'payroll' ? 'Payroll' : 'Meetings'} · {shortDate(from)} – {shortDate(to)}, {to.slice(0, 4)}</div>
+      {kind === 'payroll' ? <Payroll url={url} /> : <Meetings url={url} />}
+    </>
+  );
+}
+
+const dur = n => (n < 60 ? `${n} min` : `${Math.floor(n / 60)} h${n % 60 ? ` ${n % 60} min` : ''}`);
+
+function Payroll({ url }) {
+  const { data, error } = useLoad(url);
+  if (error) return <ErrorBox error={error} />;
+  if (!data) return <Loading />;
+  if (!data.people.length) return <div className="card empty">No meetings in these dates.</div>;
+  return (
+    <>
+      {data.people.map(p => (
+        <div className="card tight payroll-card" key={p.id ?? p.name}>
+          <div className="payroll-head">
+            <span className="payroll-name">{p.name}</span>
+            <span>{dur(p.minutes)} · came {p.daysWorked} day{p.daysWorked === 1 ? '' : 's'}{p.daysAbsent ? <span className="pay-absent"> · didn't come {p.daysAbsent} day{p.daysAbsent === 1 ? '' : 's'}</span> : null}</span>
+          </div>
+          <table className="payroll-table">
+            <thead><tr><th>Date</th><th>Time</th><th>Total</th><th>Meetings</th></tr></thead>
+            <tbody>{p.days.map(d => (
+              <tr key={d.date} className={d.absent ? 'pay-absent-row' : ''}>
+                <td className="nowrap">{DAYS_SHORT[dayOf(d.date)]} {shortDate(d.date)}</td>
+                <td className="nowrap">{d.start ? `${formatTime(d.start)} – ${formatTime(d.end)}` : ''}</td>
+                <td className="nowrap">{d.absent ? <span className="pay-absent">Didn't come</span> : dur(d.minutes)}</td>
+                <td>{d.meetings.map(m => <PayMeeting key={m.id} m={m} />)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ))}
+      <div className="report-total payroll-total">Total {dur(data.totalMinutes)}</div>
+    </>
+  );
+}
+
+/** One meeting in a payroll day: time, girl, what happened, and an explanation box (saved when you leave the box). */
+function PayMeeting({ m }) {
+  const [note, setNote] = useState(m.note || '');
+  const [saved, setSaved] = useState(m.note || '');
+  const saveNote = async () => {
+    if (note.trim() === saved) return;
+    try { await api.put(`/api/meetings/${m.id}/payroll-note`, { note }); setSaved(note.trim()); toast('Saved'); }
+    catch (e) { alert(e.message); }
+  };
+  const rs = m.status === 'rs' || m.status === 'rsa';
+  return (
+    <div className="pay-meeting">
+      <span className="pay-time">{formatTime(m.time)}</span>
+      <span className="pay-girl">{m.studentName}</span>
+      <span className="pay-status">
+        {m.herFault ? <span className="pay-absent">Mechaneches absent</span>
+          : rs ? <span className="muted">RS – {RS_REASONS[m.rsReason] || 'other'}</span>
+          : m.status === 'scheduled' ? <span className="pay-unmarked">not marked</span> : <span className="muted">✓</span>}
+      </span>
+      <input className="pay-note no-print" value={note} placeholder="Explanation…" onChange={e => setNote(e.target.value)}
+        onBlur={saveNote} onKeyDown={e => { if (e.key === 'Enter') e.target.blur(); }} aria-label={`Explanation for ${m.studentName}`} />
+      {saved && <span className="pay-note-print">{saved}</span>}
+    </div>
+  );
+}
+
+function Meetings({ url }) {
+  const { data, error } = useLoad(url);
+  if (error) return <ErrorBox error={error} />;
+  if (!data) return <Loading />;
+  return (
+    <div className="card tight">
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>Date</th><th>Period</th><th>Name</th><th>Class</th><th>Mechaneches</th><th>Met with</th><th>Status</th></tr></thead>
+          <tbody>{data.meetings.map(m => (
+            <tr key={m.id}>
+              <td>{shortDate(m.date)}</td><td>{m.period}</td><td>{m.studentName}</td><td>{m.className}</td>
+              <td>{m.assignedName || '—'}</td>
+              <td>{m.metWith}{m.isRequest ? ' *' : ''}</td>
+              <td><span className={`badge ${STATUS[m.status]?.cls || ''}`}>{STATUS[m.status]?.label || m.status}</span>
+                {(m.status === 'rs' || m.status === 'rsa') && m.rsReason && <span className="muted small-text"> {RS_REASONS[m.rsReason]}</span>}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      {!data.meetings.length && <div className="empty">No meetings in these dates.</div>}
+      {data.meetings.length > 0 && <div className="muted small-text" style={{ padding: '8px 16px' }}>{data.meetings.length} meetings</div>}
+    </div>
+  );
+}

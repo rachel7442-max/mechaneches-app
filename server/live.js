@@ -1,0 +1,62 @@
+// Live updates: when someone changes something, every open screen (on any office computer) reloads its data.
+// Browsers keep one connection open to /api/events (Server-Sent Events). With Supabase, the app on each computer
+// also tells the others through the database (LISTEN/NOTIFY), so a change on computer A shows on computer B.
+import crypto from 'node:crypto';
+import pg from 'pg';
+import { backend, supabaseUrl, pgSsl, get } from './db.js';
+
+const SERVER_ID = crypto.randomBytes(6).toString('hex');
+const CHANNEL = 'mech_changes';
+const clients = new Set();
+
+function send(res, data) { try { res.write(`data: ${JSON.stringify(data)}\n\n`); } catch { clients.delete(res); } }
+const broadcast = data => { for (const res of clients) send(res, data); };
+
+/** GET /api/events: keep the connection open and send a message whenever the data changes. */
+export function openEventStream(req, res) {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  res.write('retry: 3000\n\n');
+  clients.add(res);
+  const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch { /* closed */ } }, 25000);
+  req.on('close', () => { clearInterval(ping); clients.delete(res); });
+}
+
+let listener = null;
+/** Called after a request changed the data. tab = the browser tab that made the change (it already shows it). */
+export function dataChanged(tab) {
+  const data = { tab: String(tab || '').slice(0, 40) };
+  broadcast(data);
+  if (backend !== 'supabase') return;
+  const payload = JSON.stringify({ ...data, server: SERVER_ID });
+  if (listener) listener.query('SELECT pg_notify($1, $2)', [CHANNEL, payload]).catch(() => {});
+  else { try { get('SELECT pg_notify(?, ?) AS x', CHANNEL, payload); } catch { /* the other computers refresh when they next load a page */ } }
+}
+
+/** Supabase: listen for changes made on the other office computers. Reconnects by itself. */
+export function startLiveUpdates(log) {
+  if (backend !== 'supabase') return;
+  let wait = 2000;
+  const connect = async () => {
+    const c = new pg.Client({ connectionString: supabaseUrl(), ssl: pgSsl(), connectionTimeoutMillis: 15000 });
+    const retry = () => {
+      if (listener === c) listener = null;
+      c.removeAllListeners('error'); c.on('error', () => {}); c.end().catch(() => {});
+      setTimeout(connect, wait); wait = Math.min(wait * 2, 60000);
+    };
+    c.on('error', retry);
+    c.on('notification', msg => {
+      try { const d = JSON.parse(msg.payload); if (d.server !== SERVER_ID) broadcast({ tab: d.tab }); } catch { /* ignore */ }
+    });
+    try {
+      await c.connect();
+      await c.query(`LISTEN ${CHANNEL}`);
+      if (wait > 2000) broadcast({ tab: '' });   // reconnected: we may have missed changes, so refresh the screens
+      listener = c; wait = 2000;
+      c.on('end', () => { if (listener === c) retry(); });
+    } catch (e) {
+      if (wait === 2000) log(`Live updates between computers are not connected yet: ${e.message}`);
+      retry();
+    }
+  };
+  connect();
+}

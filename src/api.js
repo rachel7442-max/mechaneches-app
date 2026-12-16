@@ -1,0 +1,114 @@
+// Talking to the server. Every call sends the session cookie automatically.
+import { TAB_ID } from './live.js';
+let onUnauthorized = () => {};
+export function setUnauthorizedHandler(fn) { onUnauthorized = fn; }
+
+async function request(method, url, body, { raw = false } = {}) {
+  const opts = { method, headers: { 'X-Requested-With': 'mechaneches', 'X-Tab-Id': TAB_ID }, credentials: 'same-origin' };
+  if (raw) { opts.body = body; opts.headers['Content-Type'] = 'application/octet-stream'; }
+  else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers['Content-Type'] = 'application/json'; }
+  let res;
+  try { res = await fetch(url, opts); }
+  catch { throw new Error('Cannot reach the server. Check that the server computer is on, then try again.'); }
+  let data = {};
+  try { data = await res.json(); } catch { /* not JSON */ }
+  if (res.status === 401 && !url.startsWith('/api/auth/')) onUnauthorized();
+  if (!res.ok) {
+    const err = new Error(data.error || `Something went wrong (error ${res.status}).`);
+    err.data = data;
+    throw err;
+  }
+  return data;
+}
+
+/**
+ * Runs fn(force). If the server asks for confirmation (warnings), shows them and runs fn(true) when the user agrees.
+ * Returns the result, or undefined if the user said no.
+ */
+export async function withConfirm(fn, question = 'Do you want to go ahead anyway?') {
+  try { return await fn(false); }
+  catch (e) {
+    if (!e.data?.needsConfirm) throw e;
+    if (!window.confirm(`${e.data.warnings.join('\n\n')}\n\n${question}`)) return undefined;
+    return await fn(true);
+  }
+}
+
+export const api = {
+  get: url => request('GET', url),
+  post: (url, body = {}) => request('POST', url, body),
+  put: (url, body = {}) => request('PUT', url, body),
+  del: url => request('DELETE', url),
+  upload: (url, file) => request('POST', url, file, { raw: true }),
+};
+
+export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']; // names (for dates)
+// USER (Dec 2026): meetings are only Sunday..Thursday - every day list/choice/grid uses this
+export const SCHOOL_DAYS = DAYS.slice(0, 5);
+
+/** '13:10' -> '1:10 PM' */
+export function formatTime(t) {
+  if (!t) return '';
+  const [h, m] = t.split(':').map(Number);
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+/** '13:10' -> '1:10' (for the time input box, the way the office writes times) */
+export function shortTime(t) {
+  if (!t) return '';
+  const [h, m] = t.split(':').map(Number);
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')}`;
+}
+
+export function formatDateTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z');
+  return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+// ---- calendar dates ('YYYY-MM-DD') ----
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const d0 = s => new Date(`${s}T00:00:00Z`);
+export const addDays = (s, n) => { const d = d0(s); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const ordinal = n => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th');
+/** '2026-11-29' -> 'Nov 29' */
+export const shortDate = s => (s ? `${MONTHS[+s.slice(5, 7) - 1].slice(0, 3)} ${+s.slice(8, 10)}` : '');
+/** '2026-11-29' -> 'Sunday, November 29, 2026' */
+export const longDate = s => (s ? `${DAYS[d0(s).getUTCDay()] || 'Saturday'}, ${MONTHS[+s.slice(5, 7) - 1]} ${+s.slice(8, 10)}, ${s.slice(0, 4)}` : '');
+/** '2026-11-29' -> 'Sunday- November 29th' (like the hang-up sheet) */
+export const sheetDayLabel = s => `${DAYS[d0(s).getUTCDay()]}- ${MONTHS[+s.slice(5, 7) - 1]} ${ordinal(+s.slice(8, 10))}`;
+/** Week range: 'Nov 29 – Dec 4, 2026' */
+export const weekRange = start => `${shortDate(start)} – ${shortDate(addDays(start, 4))}, ${addDays(start, 4).slice(0, 4)}`;
+export const dayOf = s => d0(s).getUTCDay();
+
+export const PRIORITY = {
+  high: { label: 'High', cls: 'red' },
+  approaching: { label: 'Approaching', cls: 'amber' },
+  low: { label: 'Recently met', cls: 'green' },
+};
+export const STATUS = {
+  scheduled: { label: 'Scheduled', cls: '' },
+  completed: { label: 'Completed', cls: 'green' },
+  rs: { label: 'RS', cls: 'red' },
+  rsa: { label: 'RSA', cls: 'red' },
+};
+export const RS_REASONS = { student_absent: 'Student absent', mechaneches_absent: 'Mechaneches absent', other: 'Other reason' };
+export const WEEK_STATUS = {
+  draft: { label: 'Draft', cls: 'amber' },
+  finalized: { label: 'Finalized', cls: 'blue' },
+  published: { label: 'Printed', cls: 'green' },
+};
+
+/** Case-insensitive "contains" search over several fields. */
+export function matches(search, ...fields) {
+  const q = search.trim().toLowerCase();
+  if (!q) return true;
+  const hay = fields.filter(Boolean).join(' ').toLowerCase();
+  return q.split(/\s+/).every(w => hay.includes(w));
+}
+
+/** "Mechaneches Room 2" -> "Room 2" (short form for the side-by-side day grids). */
+export const shortRoom = name => String(name || '').replace(/^mechaneches\s+/i, '').replace(/^(mrs|mr|ms|miss|rebbetzin|rabbi|morah|dr)\.?\s+/i, '');
+
+/** '2026-11-25' -> 'Wednesday- Nov 25th' (short form for the day headings on screen, always fits on one line) */
+export const sheetDayShort = s => `${DAYS[d0(s).getUTCDay()]}- ${MONTHS[+s.slice(5, 7) - 1].slice(0, 3)} ${ordinal(+s.slice(8, 10))}`;

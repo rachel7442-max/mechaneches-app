@@ -1,0 +1,245 @@
+import React, { useState } from 'react';
+import { api, formatDateTime, matches } from '../api.js';
+import { useLoad, Modal, ErrorBox, ActiveBadge, Loading, useForm, useSaver, toast } from '../components/ui.jsx';
+import { NewYearCard, PastYearsCard } from './SchoolYear.jsx';
+import { RoomsCard } from './Rooms.jsx';
+import { StudentForm } from './Students.jsx';
+import Mechanchos from './Mechanchos.jsx';
+import Templates from './Templates.jsx';
+import ImportPage from './Import.jsx';
+import ExportPage from './Export.jsx';
+
+// Settings = all the setup: students, Mechanchos, rooms, template, office staff, Excel, school year, backups.
+const TABS = [
+  { key: 'students', label: 'Students' },
+  { key: 'mechanchos', label: 'Mechanchos' },
+  { key: 'rooms', label: 'Rooms' },
+  { key: 'template', label: 'Weekly Template' },
+  { key: 'staff', label: 'Office staff' },
+  { key: 'excel', label: 'Excel' },
+  { key: 'year', label: 'School year' },
+  { key: 'backups', label: 'Backups' },
+];
+
+export default function Settings({ user, sub }) {
+  const tab = TABS.some(t => t.key === sub) ? sub : 'students';
+  return (
+    <>
+      <div className="page-head"><div><h1>Settings</h1></div></div>
+      <OfficeAddress />
+      <div className="tabs settings-tabs" role="tablist">
+        {TABS.map(t => (
+          <a key={t.key} role="tab" aria-selected={tab === t.key} className={`tab-link${tab === t.key ? ' active' : ''}`} href={`#/settings/${t.key}`}>{t.label}</a>
+        ))}
+      </div>
+      <div className="settings-pane">
+        {tab === 'students' && <StudentsManager />}
+        {tab === 'mechanchos' && <Mechanchos />}
+        {tab === 'rooms' && <RoomsCard />}
+        {tab === 'template' && <Templates />}
+        {tab === 'staff' && <><Users me={user} /><MyPassword /></>}
+        {tab === 'excel' && <><ImportPage /><ExportPage /></>}
+        {tab === 'year' && <><NewYearCard /><PastYearsCard /></>}
+        {tab === 'backups' && <Backups />}
+      </div>
+    </>
+  );
+}
+
+/** Settings > Students: add, edit, deactivate or delete girls. */
+function StudentsManager() {
+  const { data, error, reload } = useLoad('/api/students');
+  const { data: mechData } = useLoad('/api/mechanchos');
+  const [search, setSearch] = useState('');
+  const [editing, setEditing] = useState(null);
+  if (error) return <ErrorBox error={error} />;
+  if (!data) return <Loading />;
+  const students = data.students;
+  const classes = [...new Set(students.map(s => s.className).filter(Boolean))].sort();
+  const shown = students.filter(s => matches(search, s.firstName, s.lastName, s.className, s.mechanechesName));
+  return (
+    <div className="card">
+      <div className="toolbar">
+        <input type="search" placeholder="Search…" value={search} onChange={e => setSearch(e.target.value)} aria-label="Search students" />
+        <button className="primary" onClick={() => setEditing({})}>+ Add student</button>
+        <span className="count">{shown.length}</span>
+      </div>
+      <div className="table-wrap" style={{ border: '1px solid var(--border)', borderRadius: 10, maxHeight: 560, overflowY: 'auto' }}>
+        <table>
+          <thead><tr><th>Name</th><th>Class</th><th>Mechaneches</th></tr></thead>
+          <tbody>{shown.map(s => (
+            <tr key={s.id} className="clickable" onClick={() => setEditing(s)}>
+              <td>{s.lastName}, {s.firstName}</td><td>{s.className}</td><td>{s.mechanechesName || '—'}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+        {!shown.length && <div className="empty">No students.</div>}
+      </div>
+      {editing && <StudentForm student={editing} mechanchos={mechData?.mechanchos || []} classes={classes}
+        onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
+    </div>
+  );
+}
+
+function Users({ me }) {
+  const { data, error, reload, setData } = useLoad('/api/users');
+  const [modal, setModal] = useState(null);
+  const remove = async u => {
+    if (!window.confirm(`Delete the office account "${u.username}" permanently?`)) return;
+    try { setData(await api.del(`/api/users/${u.id}`)); toast('Account deleted'); } catch (e) { alert(e.message); }
+  };
+  const toggle = async u => {
+    try {
+      const res = await api.put(`/api/users/${u.id}`, { active: !u.active });
+      setData(res); toast(u.active ? 'Account deactivated' : 'Account reactivated');
+    } catch (e) { alert(e.message); }
+  };
+  return (
+    <div className="card">
+      <div className="page-head" style={{ marginBottom: 10 }}>
+        <div><h2>Office staff accounts</h2></div>
+        <button className="primary" onClick={() => setModal({ type: 'add' })}>+ Add office user</button>
+      </div>
+      <ErrorBox error={error} />
+      {!data ? <Loading /> : (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Username</th><th>Name</th><th>Last login</th><th>Status</th><th></th></tr></thead>
+            <tbody>{data.users.map(u => (
+              <tr key={u.id} className={u.active ? '' : 'inactive'}>
+                <td><strong>{u.username}</strong>{u.id === me.id && <> <span className="badge blue">you</span></>}</td>
+                <td>{u.displayName}</td>
+                <td>{u.lastLoginAt ? formatDateTime(u.lastLoginAt) : <span className="muted">never</span>}</td>
+                <td><ActiveBadge active={u.active} /></td>
+                <td className="actions-cell">
+                  <button className="small" onClick={() => setModal({ type: 'reset', user: u })}>Reset password</button>{' '}
+                  {u.id !== me.id && <button className={`small${u.active ? ' danger-outline' : ''}`} onClick={() => toggle(u)}>{u.active ? 'Deactivate' : 'Reactivate'}</button>}{' '}
+                  {u.id !== me.id && <button className="small danger-outline" onClick={() => remove(u)}>Delete</button>}
+                </td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+      {modal?.type === 'add' && <AddUser onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} />}
+      {modal?.type === 'reset' && <ResetPassword user={modal.user} onClose={() => setModal(null)} />}
+    </div>
+  );
+}
+
+function AddUser({ onClose, onSaved }) {
+  const [form, set] = useForm({ username: '', displayName: '', password: '' });
+  const { busy, error, save } = useSaver();
+  const submit = async e => {
+    e?.preventDefault();
+    if (await save(() => api.post('/api/users', form))) { toast('Office user added'); onSaved(); }
+  };
+  return (
+    <Modal title="Add an office user" onClose={onClose}
+      footer={<div className="right"><button onClick={onClose}>Cancel</button><button className="primary" disabled={busy} onClick={submit}>Add user</button></div>}>
+      <form onSubmit={submit}>
+        <ErrorBox error={error} />
+        <div className="field"><label>Username (for logging in)<input value={form.username} onChange={set('username')} autoComplete="off" required /></label></div>
+        <div className="field"><label>Name (shown in the app)<input value={form.displayName} onChange={set('displayName')} /></label></div>
+        <div className="field"><label>Password<input value={form.password} onChange={set('password')} autoComplete="new-password" required /></label>
+          <div className="hint">At least 6 characters. Give it to the staff member; she can change it after logging in.</div></div>
+        <button type="submit" hidden />
+      </form>
+    </Modal>
+  );
+}
+
+function ResetPassword({ user, onClose }) {
+  const [password, setPassword] = useState('');
+  const { busy, error, save } = useSaver();
+  const submit = async e => {
+    e?.preventDefault();
+    if (await save(() => api.post(`/api/users/${user.id}/reset-password`, { password }))) { toast('Password changed'); onClose(); }
+  };
+  return (
+    <Modal title={`New password for ${user.displayName}`} onClose={onClose}
+      footer={<div className="right"><button onClick={onClose}>Cancel</button><button className="primary" disabled={busy} onClick={submit}>Set password</button></div>}>
+      <form onSubmit={submit}>
+        <ErrorBox error={error} />
+        <div className="field"><label>New password<input value={password} onChange={e => setPassword(e.target.value)} autoComplete="new-password" required /></label>
+          <div className="hint">At least 6 characters. She will be logged out on all computers.</div></div>
+        <button type="submit" hidden />
+      </form>
+    </Modal>
+  );
+}
+
+function MyPassword() {
+  const [form, set, setForm] = useForm({ currentPassword: '', newPassword: '', newPassword2: '' });
+  const { busy, error, setError, save } = useSaver();
+  const submit = async e => {
+    e.preventDefault();
+    if (form.newPassword !== form.newPassword2) { setError('The two new passwords are not the same.'); return; }
+    if (await save(() => api.post('/api/auth/change-password', form))) {
+      toast('Your password was changed'); setForm({ currentPassword: '', newPassword: '', newPassword2: '' });
+    }
+  };
+  return (
+    <form className="card" onSubmit={submit}>
+      <h2>Change my password</h2>
+      <ErrorBox error={error} />
+      <div className="row">
+        <div className="field"><label>Current password<input type="password" value={form.currentPassword} onChange={set('currentPassword')} autoComplete="current-password" required /></label></div>
+        <div className="field"><label>New password<input type="password" value={form.newPassword} onChange={set('newPassword')} autoComplete="new-password" required /></label></div>
+        <div className="field"><label>New password again<input type="password" value={form.newPassword2} onChange={set('newPassword2')} autoComplete="new-password" required /></label></div>
+      </div>
+      <div className="actions" style={{ justifyContent: 'flex-start' }}><button className="primary" disabled={busy}>Change password</button></div>
+    </form>
+  );
+}
+
+const REASONS = { startup: 'Server started', daily: 'Daily', import: 'Before import', manual: 'Manual', newyear: 'Before new school year', supabase: 'Moved to Supabase' };
+
+function Backups() {
+  const { data, error, setData } = useLoad('/api/backups');
+  const { busy, error: saveError, save } = useSaver();
+  const backupNow = async () => {
+    const res = await save(() => api.post('/api/backups'));
+    if (res) { setData(res); toast('Backup made'); }
+  };
+  return (
+    <div className="card">
+      <div className="page-head" style={{ marginBottom: 10 }}>
+        <div>
+          <h2>Backups</h2>
+          <p>{data?.backend === 'supabase' ? 'Data is online (Supabase). Copies saved on this computer: daily, on start and before imports.' : 'Automatic: daily, on start and before imports.'}</p>
+        </div>
+        <button className="primary" disabled={busy} onClick={backupNow}>{busy ? 'Backing up…' : 'Back up now'}</button>
+      </div>
+      <ErrorBox error={error || saveError} />
+      {!data ? <Loading /> : (
+        <div className="table-wrap" style={{ maxHeight: 420, overflowY: 'auto' }}>
+          <table>
+            <thead><tr><th>When</th><th>Type</th><th>File</th><th>Size</th></tr></thead>
+            <tbody>{data.backups.map(b => (
+              <tr key={b.file}>
+                <td>{formatDateTime(b.createdAt)}</td>
+                <td>{REASONS[b.reason] || b.reason}</td>
+                <td className="small-text muted">{b.file}</td>
+                <td>{Math.max(1, Math.round(b.size / 1024))} KB</td>
+              </tr>
+            ))}</tbody>
+          </table>
+          {!data.backups.length && <div className="empty">No backups yet.</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The address to type on the other office computers. */
+function OfficeAddress() {
+  const { data } = useLoad('/api/server-info');
+  if (!data) return null;
+  return (
+    <div className="office-address">
+      Other office computers: <strong>{data.name}</strong>
+      {data.numbers.length > 0 && <span className="muted"> or {data.numbers.join(' or ')}</span>}
+    </div>
+  );
+}

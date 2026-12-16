@@ -1,0 +1,198 @@
+// Students, Mechanchos, Rooms.
+import { all, get, run, transaction } from '../db.js';
+import { today } from '../dates.js';
+import { currentYearStart } from '../years.js';
+import { bad, notFound, readBody } from '../http.js';
+import { parseClassList, fullKey } from '../excel/importer.js';
+import { clean, requireText, toBool, intOrNull } from '../util.js';
+
+const STUDENT_SELECT = `SELECT s.id, s.first_name AS firstName, s.last_name AS lastName, s.class_name AS className,
+  s.mechaneches_id AS mechanechesId, m.short_name AS mechanechesName, m.display_name AS mechanechesDisplayName,
+  s.additional_info AS additionalInfo, s.active, s.updated_at AS updatedAt,
+  (SELECT MAX(COALESCE(x.actual_date, x.meeting_date)) FROM meetings x WHERE x.student_id = s.id AND x.meeting_date >= (SELECT COALESCE(MAX(start_date), '0000-01-01') FROM school_years) AND x.status = 'completed') AS lastCompleted,
+  (SELECT COUNT(*) FROM meetings x WHERE x.student_id = s.id AND x.meeting_date >= (SELECT COALESCE(MAX(start_date), '0000-01-01') FROM school_years) AND x.status = 'completed') AS completedCount,
+  (SELECT COUNT(*) FROM meetings x WHERE x.student_id = s.id AND x.meeting_date >= (SELECT COALESCE(MAX(start_date), '0000-01-01') FROM school_years) AND x.status IN ('rs', 'rsa')) AS rsCount,
+  (SELECT COUNT(*) FROM meetings x WHERE x.student_id = s.id AND x.meeting_date >= (SELECT COALESCE(MAX(start_date), '0000-01-01') FROM school_years) AND x.status = 'scheduled' AND x.meeting_date < date('now', 'localtime')) AS unmarkedCount,
+  (SELECT MIN(x.meeting_date) FROM meetings x WHERE x.student_id = s.id AND x.meeting_date >= (SELECT COALESCE(MAX(start_date), '0000-01-01') FROM school_years) AND x.status = 'scheduled' AND x.meeting_date >= date('now', 'localtime')) AS nextBooked
+  FROM students s LEFT JOIN mechanchos m ON m.id = s.mechaneches_id`;
+const STUDENT_ORDER = ' ORDER BY s.last_name COLLATE NOCASE, s.first_name COLLATE NOCASE, s.id';
+
+const MECH_SELECT = `SELECT m.id, m.short_name AS shortName, m.display_name AS displayName, m.phone, m.email, m.notes, m.active,
+  (SELECT COUNT(*) FROM students s WHERE s.mechaneches_id = m.id AND s.active = 1) AS studentCount,
+  (SELECT COUNT(*) FROM template_slots t WHERE t.mechaneches_id = m.id) AS slotCount
+  FROM mechanchos m`;
+
+const ROOM_SELECT = `SELECT r.id, r.name, r.restrictions, r.active,
+  (SELECT COUNT(*) FROM template_slots t WHERE t.room_id = r.id) AS slotCount FROM rooms r`;
+
+function checkMech(id) {
+  const v = intOrNull(id);
+  if (v !== null && !get('SELECT id FROM mechanchos WHERE id = ?', v)) throw bad('That Mechaneches no longer exists.');
+  return v;
+}
+
+/** Meetings that haven't happened yet show her new class (passes, schedules). Past meetings are history: unchanged. */
+function newClassOnComingMeetings(studentId, cls) {
+  run(`UPDATE meetings SET class_name = ?, updated_at = datetime('now')
+    WHERE student_id = ? AND status = 'scheduled' AND meeting_date >= ? AND class_name <> ?`, cls, studentId, today(), cls);
+}
+
+function studentFields(body) {
+  return [
+    requireText(body.firstName, 'First name'), requireText(body.lastName, 'Last name'),
+    clean(body.className), checkMech(body.mechanechesId), String(body.additionalInfo ?? '').trim(),
+    1, // USER (Dec 2026): no inactive girls - a girl who left is deleted
+  ];
+}
+
+function warnDuplicateStudent(first, last, exceptId = 0) {
+  const d = get('SELECT id FROM students WHERE first_name = ? COLLATE NOCASE AND last_name = ? COLLATE NOCASE AND id <> ?', first, last, exceptId);
+  if (d) throw bad(`A student called "${first} ${last}" already exists. Please search for her and edit that record instead.`);
+}
+
+function mechFields(body) {
+  const shortName = requireText(body.shortName, 'Short name');
+  return [shortName, clean(body.displayName) || shortName, clean(body.phone), clean(body.email),
+    String(body.notes ?? '').trim(), body.active === undefined ? 1 : toBool(body.active)];
+}
+
+export default function register(r) {
+  // ---------- Students ----------
+  r.get('/api/students', () => ({ students: all(STUDENT_SELECT + STUDENT_ORDER) }));
+
+  r.post('/api/students', ({ body }) => {
+    const f = studentFields(body);
+    warnDuplicateStudent(f[0], f[1]);
+    const id = run(`INSERT INTO students (first_name, last_name, class_name, mechaneches_id, additional_info, active)
+      VALUES (?, ?, ?, ?, ?, ?)`, ...f).lastInsertRowid;
+    return { student: get(STUDENT_SELECT + ' WHERE s.id = ?', id) };
+  });
+
+  r.put('/api/students/:id', ({ params, body }) => {
+    const id = Number(params.id);
+    if (!get('SELECT id FROM students WHERE id = ?', id)) throw notFound('Student not found.');
+    const f = studentFields(body);
+    warnDuplicateStudent(f[0], f[1], id);
+    transaction(() => {
+      run(`UPDATE students SET first_name = ?, last_name = ?, class_name = ?, mechaneches_id = ?, additional_info = ?, active = ?,
+        updated_at = datetime('now') WHERE id = ?`, ...f, id);
+      newClassOnComingMeetings(id, f[2]);
+    });
+    return { student: get(STUDENT_SELECT + ' WHERE s.id = ?', id) };
+  });
+
+  // Students page = like the Master Grid's Meeting Tracker: every girl's meetings this school year (oldest first), one query.
+  r.get('/api/students/tracker', () => {
+    const meetings = {};
+    for (const m of all(`SELECT id, student_id AS sid, meeting_date AS date, actual_date AS actual, status, rs_reason AS rsReason, rs_note AS rsNote
+      FROM meetings WHERE student_id IS NOT NULL AND meeting_date >= ? ORDER BY meeting_date, start_time, id`, currentYearStart())) {
+      (meetings[m.sid] ??= []).push({ id: m.id, date: m.status === 'completed' && m.actual ? m.actual : m.date, status: m.status, rsReason: m.rsReason, rsNote: m.rsNote });
+    }
+    return { meetings, today: today() };
+  });
+
+  // Excel with Name + Class -> what would change (nothing is saved here; the window then sends /api/students/classes).
+  r.post('/api/students/classes/preview', async ({ req }) => {
+    const buffer = await readBody(req, 25 * 1024 * 1024);
+    if (!buffer.length) throw bad('The file is empty.');
+    const rows = await parseClassList(buffer);
+    const girls = all('SELECT id, first_name, last_name, class_name FROM students WHERE active = 1 ORDER BY last_name, first_name, id');
+    const byKey = new Map(girls.map(g => [fullKey(g.first_name, g.last_name), g]));
+    const seen = new Set(), notFound = [], classes = {};
+    for (const row of rows) {
+      const g = byKey.get(row.key);
+      if (!g) { notFound.push(row.name); continue; }
+      if (!row.className) continue;   // empty class cell: leave her class as it is
+      seen.add(g.id); classes[g.id] = row.className;
+    }
+    const notInFile = girls.filter(g => !seen.has(g.id)).map(g => `${g.first_name} ${g.last_name}`);
+    return { classes, notFound, notInFile, rows: rows.length };
+  }, { rawBody: true });
+
+  // Change classes (end of semester): [{ id, className }]. Past meetings keep the class she was in then.
+  r.post('/api/students/classes', ({ body }) => {
+    const changes = Array.isArray(body.changes) ? body.changes : [];
+    if (!changes.length) throw bad('No class was changed.');
+    let n = 0;
+    transaction(() => {
+      for (const c of changes) {
+        const id = Number(c.id), cls = clean(c.className);
+        const s = get('SELECT class_name FROM students WHERE id = ?', id);
+        if (!s || s.class_name === cls) continue;
+        run("UPDATE students SET class_name = ?, updated_at = datetime('now') WHERE id = ?", cls, id);
+        newClassOnComingMeetings(id, cls);
+        n++;
+      }
+    });
+    return { changed: n };
+  });
+
+  // ---------- Mechanchos ----------
+  r.get('/api/mechanchos', () => ({ mechanchos: all(MECH_SELECT + ' ORDER BY m.short_name COLLATE NOCASE') }));
+
+  r.get('/api/mechanchos/:id', ({ params }) => {
+    const m = get(MECH_SELECT + ' WHERE m.id = ?', Number(params.id));
+    if (!m) throw notFound('Mechaneches not found.');
+    const students = all(STUDENT_SELECT + ' WHERE s.mechaneches_id = ?' + STUDENT_ORDER, m.id);
+    const slots = all(`SELECT s.id, s.day_of_week AS day, s.period, s.start_time AS time, t.name AS template, r.name AS room
+      FROM template_slots s JOIN availability_templates t ON t.id = s.template_id LEFT JOIN rooms r ON r.id = s.room_id
+      WHERE s.mechaneches_id = ? ORDER BY t.name COLLATE NOCASE, s.day_of_week, s.start_time, s.id`, m.id);
+    return { mechaneches: m, students, slots };
+  });
+
+  r.post('/api/mechanchos', ({ body }) => {
+    const f = mechFields(body);
+    if (get('SELECT id FROM mechanchos WHERE short_name = ? COLLATE NOCASE', f[0])) throw bad(`A Mechaneches with the short name "${f[0]}" already exists.`);
+    const id = run('INSERT INTO mechanchos (short_name, display_name, phone, email, notes, active) VALUES (?, ?, ?, ?, ?, ?)', ...f).lastInsertRowid;
+    return { mechaneches: get(MECH_SELECT + ' WHERE m.id = ?', id) };
+  });
+
+  r.put('/api/mechanchos/:id', ({ params, body }) => {
+    const id = Number(params.id);
+    if (!get('SELECT id FROM mechanchos WHERE id = ?', id)) throw notFound('Mechaneches not found.');
+    const f = mechFields(body);
+    if (get('SELECT id FROM mechanchos WHERE short_name = ? COLLATE NOCASE AND id <> ?', f[0], id)) throw bad(`Another Mechaneches already has the short name "${f[0]}".`);
+    run(`UPDATE mechanchos SET short_name = ?, display_name = ?, phone = ?, email = ?, notes = ?, active = ?,
+      updated_at = datetime('now') WHERE id = ?`, ...f, id);
+    return { mechaneches: get(MECH_SELECT + ' WHERE m.id = ?', id) };
+  });
+
+  // ---------- Rooms ----------
+  r.get('/api/rooms', () => ({ rooms: all(ROOM_SELECT + ' ORDER BY r.name COLLATE NOCASE') }));
+
+  r.post('/api/rooms', ({ body }) => {
+    const name = requireText(body.name, 'Room name');
+    if (get('SELECT id FROM rooms WHERE name = ? COLLATE NOCASE', name)) throw bad(`A room called "${name}" already exists.`);
+    const id = run('INSERT INTO rooms (name, restrictions, active) VALUES (?, ?, ?)',
+      name, String(body.restrictions ?? '').trim(), body.active === undefined ? 1 : toBool(body.active)).lastInsertRowid;
+    return { room: get(ROOM_SELECT + ' WHERE r.id = ?', id) };
+  });
+
+  r.put('/api/rooms/:id', ({ params, body }) => {
+    const id = Number(params.id);
+    if (!get('SELECT id FROM rooms WHERE id = ?', id)) throw notFound('Room not found.');
+    const name = requireText(body.name, 'Room name');
+    if (get('SELECT id FROM rooms WHERE name = ? COLLATE NOCASE AND id <> ?', name, id)) throw bad(`Another room is already called "${name}".`);
+    run(`UPDATE rooms SET name = ?, restrictions = ?, active = ?, updated_at = datetime('now') WHERE id = ?`,
+      name, String(body.restrictions ?? '').trim(), toBool(body.active ?? 1), id);
+    return { room: get(ROOM_SELECT + ' WHERE r.id = ?', id) };
+  });
+}
+
+// ---------- permanent delete (Settings). Past meetings keep the names (snapshots); links are cleared. ----------
+export function registerDeletes(r) {
+  // USER (Dec 2026): girls are NEVER deleted one by one (no delete button, no route). Only "Start a new school year"
+  // removes girls who are not on the new list.
+  r.delete('/api/mechanchos/:id', ({ params }) => {
+    const m = get('SELECT id FROM mechanchos WHERE id = ?', Number(params.id));
+    if (!m) throw notFound('Mechaneches not found.');
+    run('DELETE FROM mechanchos WHERE id = ?', m.id); // her girls become "no Mechaneches"; her template slots lose the name
+    return { ok: true };
+  });
+  r.delete('/api/rooms/:id', ({ params }) => {
+    const room = get('SELECT id FROM rooms WHERE id = ?', Number(params.id));
+    if (!room) throw notFound('Room not found.');
+    run('DELETE FROM rooms WHERE id = ?', room.id);
+    return { ok: true };
+  });
+}

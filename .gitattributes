@@ -1,0 +1,6 @@
+# Windows scripts must keep Windows (CRLF) line endings, even when edited/committed on the Mac.
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+# Mac launcher must keep Unix line endings.
+*.command text eol=lf
+*.sh text eol=lf
