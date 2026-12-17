@@ -6,7 +6,7 @@ import { isIsoDate, sundayOf, addDays, today } from '../dates.js';
 import { currentYearStart } from '../years.js';
 import { printData, publishWeek } from '../publishing.js';
 import {
-  requireWeek, requireDraft, openWeek, loadDay, weekSummary, weekSummariesFrom, studentPriorities, attachMeetings,
+  requireWeek, requireWeekWithCounts, requireDraft, openWeek, loadDay, weekSummariesFrom, studentPriorities, attachMeetings,
   SLOT_SELECT, MEETING_SELECT, bookMeeting, moveMeeting, changeStudent, removeMeeting, setMeetingStatus, bumpMeeting, replaceStudent,
 } from '../scheduling.js';
 
@@ -36,19 +36,20 @@ function refreshMeetingFromSlot(slotId) {
   s.start_time, s.period, s.mechaneches_id, s.mechaneches_id, s.id);
 }
 
-function weekDetail(week) {
-  const prev = get('SELECT * FROM weeks WHERE week_start < ? AND week_start >= ? ORDER BY week_start DESC LIMIT 1', week.week_start, currentYearStart());
-  const next = get('SELECT id FROM weeks WHERE week_start > ? ORDER BY week_start LIMIT 1', week.week_start);
+function weekDetail(id) {
+  const { week, summary } = requireWeekWithCounts(id);
+  // Previous week: girls not marked yet + RS girls to reschedule (one question).
+  const prev = week.prevId ? all(MEETING_SELECT + ` WHERE m.week_id = ? AND m.status IN ('scheduled', 'rs', 'rsa') ORDER BY m.student_name, m.id`, week.prevId) : null;
   return {
-    week: weekSummary(week),
+    week: summary,
     slots: all(SLOT_SELECT + ' WHERE ws.week_id = ? ORDER BY ws.day_of_week, ws.start_time, me.short_name COLLATE NOCASE, ws.id', week.id),
     meetings: all(MEETING_SELECT + ' WHERE m.week_id = ? ORDER BY m.meeting_date, m.start_time, m.id', week.id),
     prevWeek: prev ? {
-      id: prev.id, weekStart: prev.week_start,
-      unmarked: get(`SELECT COUNT(*) AS n FROM meetings WHERE week_id = ? AND status = 'scheduled'`, prev.id).n,
-      rs: all(MEETING_SELECT + ` WHERE m.week_id = ? AND m.status IN ('rs', 'rsa') ORDER BY m.student_name, m.id`, prev.id),
+      id: week.prevId, weekStart: week.prevStart,
+      unmarked: prev.filter(m => m.status === 'scheduled').length,
+      rs: prev.filter(m => m.status !== 'scheduled'),
     } : null,
-    nextWeekId: next?.id || null,
+    nextWeekId: week.nextId || null,
   };
 }
 
@@ -72,7 +73,7 @@ export default function register(r) {
     return result;
   });
 
-  r.get('/api/weeks/:id', ({ params }) => weekDetail(requireWeek(params.id)));
+  r.get('/api/weeks/:id', ({ params }) => weekDetail(params.id));
 
   r.put('/api/weeks/:id', ({ params, body }) => {
     const week = requireWeek(params.id);
@@ -80,7 +81,7 @@ export default function register(r) {
     if (!['draft', 'finalized', 'published'].includes(status)) throw bad('Unknown status.');
     run("UPDATE weeks SET status = ?, notes = ?, updated_at = datetime('now') WHERE id = ?",
       status, body.notes === undefined ? week.notes : String(body.notes).trim(), week.id);
-    return weekDetail(requireWeek(week.id));
+    return weekDetail(week.id);
   });
 
   r.delete('/api/weeks/:id', ({ params }) => {
@@ -98,7 +99,7 @@ export default function register(r) {
     if (day === null || day < 0 || day > 4) throw bad('Please choose a day.');
     const fromDay = intOrNull(body.fromDay) ?? day;
     const n = transaction(() => loadDay(week, day, intOrNull(body.templateId), fromDay));
-    return { loaded: n, ...weekDetail(requireWeek(week.id)) };
+    return { loaded: n, ...weekDetail(week.id) };
   });
 
   // ---------- week availability (changes for this week only, or also for the template) ----------
@@ -120,7 +121,7 @@ export default function register(r) {
         bookMeeting({ slotId, studentId: body.studentId, force: !!body.force, lastMinute: !!body.lastMinute });
       }
     });
-    return weekDetail(week);
+    return weekDetail(week.id);
   });
 
   r.put('/api/week-slots/:id', ({ params, body }) => {
@@ -145,14 +146,14 @@ export default function register(r) {
         is_added = ?, is_changed = ?, updated_at = datetime('now') WHERE id = ?`, f.day, f.period, f.time, f.mech, f.room, tsid, added, changed, slot.id);
       refreshMeetingFromSlot(slot.id);
     });
-    return weekDetail(requireWeek(slot.week_id));
+    return weekDetail(slot.week_id);
   });
 
   // Change only the time, from "Edit this week" (any week status). Her booking moves with the slot; the template is not changed.
   r.put('/api/week-slots/:id/time', ({ params, body }) => {
     const slot = requireWeekSlot(params.id);
     const time = requireTime(body.time);
-    if (time === slot.start_time) return weekDetail(requireWeek(slot.week_id));
+    if (time === slot.start_time) return weekDetail(slot.week_id);
     const clash = slot.mechaneches_id && get(`SELECT ws.id FROM week_slots ws WHERE ws.week_id = ? AND ws.day_of_week = ? AND ws.start_time = ?
       AND ws.mechaneches_id = ? AND ws.is_removed = 0 AND ws.id <> ?`, slot.week_id, slot.day_of_week, time, slot.mechaneches_id, slot.id);
     if (clash) throw bad('This Mechaneches already has a slot at that time on that day.');
@@ -160,7 +161,7 @@ export default function register(r) {
       run(`UPDATE week_slots SET start_time = ?, is_changed = CASE WHEN is_added = 1 THEN 0 ELSE 1 END, updated_at = datetime('now') WHERE id = ?`, time, slot.id);
       refreshMeetingFromSlot(slot.id);
     });
-    return weekDetail(requireWeek(slot.week_id));
+    return weekDetail(slot.week_id);
   });
 
   // Same for a meeting that has no slot (imported from Excel).
@@ -184,7 +185,7 @@ export default function register(r) {
       if (slot.is_added || query.get('template') === '1') run('DELETE FROM week_slots WHERE id = ?', slot.id);
       else run("UPDATE week_slots SET is_removed = 1, updated_at = datetime('now') WHERE id = ?", slot.id);
     });
-    return weekDetail(requireWeek(slot.week_id));
+    return weekDetail(slot.week_id);
   });
 
   r.post('/api/week-slots/:id/restore', ({ params }) => {
@@ -192,7 +193,7 @@ export default function register(r) {
     requireDraft({ status: slot.week_status });
     run("UPDATE week_slots SET is_removed = 0, updated_at = datetime('now') WHERE id = ?", slot.id);
     attachMeetings(slot.week_id);
-    return weekDetail(requireWeek(slot.week_id));
+    return weekDetail(slot.week_id);
   });
 
   // ---------- publishing (stage 4) ----------

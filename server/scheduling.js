@@ -98,7 +98,7 @@ export const MEETING_SELECT = `SELECT m.id, m.week_id AS weekId, m.week_slot_id 
   FROM meetings m LEFT JOIN mechanchos am ON am.id = m.assigned_mechaneches_id LEFT JOIN mechanchos me ON me.id = m.mechaneches_id`;
 
 // Counts for a list of weeks, in one question to the database (fast with the online database too).
-const WEEK_COUNTS = `SELECT w.id,
+const COUNT_COLS = `
       (SELECT COUNT(*) FROM week_slots WHERE week_id = w.id AND is_removed = 0) AS slots,
       (SELECT COUNT(*) FROM meetings WHERE week_id = w.id) AS meetings,
       (SELECT COUNT(*) FROM meetings WHERE week_id = w.id AND status = 'completed') AS completed,
@@ -106,8 +106,8 @@ const WEEK_COUNTS = `SELECT w.id,
       (SELECT COUNT(*) FROM meetings WHERE week_id = w.id AND status = 'scheduled') AS scheduled,
       (SELECT COUNT(*) FROM week_slots ws WHERE ws.week_id = w.id AND ws.is_removed = 0
          AND NOT EXISTS (SELECT 1 FROM meetings m WHERE m.week_slot_id = ws.id)) AS open,
-      COALESCE((SELECT name FROM availability_templates t WHERE t.id = w.template_id), '') AS "templateName"
-    FROM weeks w`;
+      COALESCE((SELECT name FROM availability_templates t WHERE t.id = w.template_id), '') AS "templateName"`;
+const WEEK_COUNTS = `SELECT w.id, ${COUNT_COLS} FROM weeks w`;
 
 function summarize(week, c) {
   return {
@@ -119,6 +119,17 @@ function summarize(week, c) {
 
 export function weekSummary(week) {
   return summarize(week, get(WEEK_COUNTS + ' WHERE w.id = ?', week.id));
+}
+
+/** One week with its counts and the previous / next week, in one question (the week page opens faster). */
+export function requireWeekWithCounts(id) {
+  const w = get(`SELECT w.*, ${COUNT_COLS},
+      (SELECT p.id FROM weeks p WHERE p.week_start < w.week_start AND p.week_start >= ? ORDER BY p.week_start DESC, p.id DESC LIMIT 1) AS prevId,
+      (SELECT p.week_start FROM weeks p WHERE p.week_start < w.week_start AND p.week_start >= ? ORDER BY p.week_start DESC, p.id DESC LIMIT 1) AS prevStart,
+      (SELECT n.id FROM weeks n WHERE n.week_start > w.week_start ORDER BY n.week_start, n.id LIMIT 1) AS nextId
+    FROM weeks w WHERE w.id = ?`, currentYearStart(), currentYearStart(), Number(id));
+  if (!w) throw notFound('This week was not found.');
+  return { week: w, summary: summarize(w, w) };
 }
 
 /** Summaries of all weeks starting on or after a date, newest first. */
@@ -137,20 +148,19 @@ export function weekSummariesFrom(start) {
 export function studentPriorities(week) {
   const weekStart = week.week_start, weekEnd = addDays(weekStart, 7);
   const ys = currentYearStart(); // archived school years are ignored
+  // One question for all girls: last completed meeting, latest meeting before this week (RS still to reschedule?),
+  // and the next booking after this week.
   const students = all(`SELECT s.id, s.first_name AS firstName, s.last_name AS lastName, s.class_name AS className,
-    s.mechaneches_id AS mechanechesId, m.short_name AS mechanechesName, m.display_name AS mechanechesDisplayName
-    FROM students s LEFT JOIN mechanchos m ON m.id = s.mechaneches_id WHERE s.active = 1
-    ORDER BY s.last_name COLLATE NOCASE, s.first_name COLLATE NOCASE, s.id`);
-
-  const lastCompleted = new Map(all(`SELECT student_id AS id, MAX(COALESCE(actual_date, meeting_date)) AS d FROM meetings
-    WHERE status = 'completed' AND COALESCE(actual_date, meeting_date) < ? AND meeting_date >= ? GROUP BY student_id`, weekEnd, ys).map(r => [r.id, r.d]));
-
-  // Latest meeting before this week, to see whether it was an RS that still needs rescheduling.
-  const latestBefore = new Map();
-  for (const r of all(`SELECT student_id AS id, status, meeting_date AS d, rs_reason AS reason, mechaneches_name AS mech
-    FROM meetings WHERE meeting_date < ? AND meeting_date >= ? ORDER BY meeting_date DESC, id DESC`, weekStart, ys)) {
-    if (!latestBefore.has(r.id)) latestBefore.set(r.id, r);
-  }
+    s.mechaneches_id AS mechanechesId, m.short_name AS mechanechesName, m.display_name AS mechanechesDisplayName,
+    (SELECT MAX(COALESCE(x.actual_date, x.meeting_date)) FROM meetings x WHERE x.student_id = s.id AND x.status = 'completed'
+       AND COALESCE(x.actual_date, x.meeting_date) < ? AND x.meeting_date >= ?) AS lastCompleted,
+    lb.status AS lbStatus, lb.meeting_date AS lbDate, lb.rs_reason AS lbReason,
+    (SELECT MIN(x.meeting_date) FROM meetings x WHERE x.student_id = s.id AND x.status = 'scheduled' AND x.meeting_date >= ?) AS nextBooking
+    FROM students s LEFT JOIN mechanchos m ON m.id = s.mechaneches_id
+    LEFT JOIN meetings lb ON lb.id = (SELECT x.id FROM meetings x WHERE x.student_id = s.id AND x.meeting_date < ? AND x.meeting_date >= ?
+       ORDER BY x.meeting_date DESC, x.id DESC LIMIT 1)
+    WHERE s.active = 1
+    ORDER BY s.last_name COLLATE NOCASE, s.first_name COLLATE NOCASE, s.id`, weekEnd, ys, weekEnd, weekStart, ys);
 
   const thisWeek = new Map();
   for (const r of all(`SELECT m.id, m.student_id AS sid, m.status, m.meeting_date AS date, m.start_time AS time,
@@ -159,13 +169,10 @@ export function studentPriorities(week) {
     thisWeek.get(r.sid).push({ id: r.id, status: r.status, day: dayOfWeek(r.date), time: r.time, mech: r.mech, slotId: r.slotId });
   }
 
-  const future = new Map(all(`SELECT student_id AS id, MIN(meeting_date) AS d FROM meetings
-    WHERE status = 'scheduled' AND meeting_date >= ? GROUP BY student_id`, weekEnd).map(r => [r.id, r.d]));
-
-  return students.map(s => {
-    const last = lastCompleted.get(s.id) || null;
+  return students.map(({ lastCompleted, lbStatus, lbDate, lbReason, nextBooking, ...s }) => {
+    const last = lastCompleted || null;
     const weeksSince = last ? Math.max(0, Math.floor(daysBetween(sundayOf(last), weekStart) / 7)) : null;
-    const lb = latestBefore.get(s.id);
+    const lb = lbStatus ? { status: lbStatus, d: lbDate, reason: lbReason } : null;
     const needsReschedule = !!lb && (lb.status === 'rs' || lb.status === 'rsa') && (!last || last < lb.d);
     const unmarkedLastWeek = !!lb && lb.status === 'scheduled' && lb.d >= addDays(weekStart, -7);
     let priority = 'low';
@@ -174,7 +181,7 @@ export function studentPriorities(week) {
     return {
       ...s, lastCompleted: last, weeksSince, priority, needsReschedule,
       rsReason: needsReschedule ? lb.reason : '', rsDate: needsReschedule ? lb.d : null,
-      unmarkedLastWeek, thisWeek: thisWeek.get(s.id) || [], nextBooking: future.get(s.id) || null,
+      unmarkedLastWeek, thisWeek: thisWeek.get(s.id) || [], nextBooking: nextBooking || null,
     };
   });
 }

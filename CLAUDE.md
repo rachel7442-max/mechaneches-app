@@ -299,7 +299,7 @@ Mechaneches on meeting rows).
   New Supabase projects grant anon NOTHING; pg 002 = SELECT on keep_awake; 005 = no function except the ping.
   Verified Dec 2026: publishable key gets 401 on every school table, on direct writes, and on other functions.
 - Speed: every query is one trip to Frankfurt (~70 ms). Avoid one-query-per-row loops in screens; combine counts into one query
-  (see WEEK_COUNTS / weekSummariesFrom, dashboard). `MECH_DEBUG_SQL=1` logs queries + ms per request. Sessions are cached 30 s,
+  (see WEEK_COUNTS / weekSummariesFrom, dashboard; week page = requireWeekWithCounts + one priorities query: 5 + 3 queries). `MECH_DEBUG_SQL=1` logs queries + ms per request. Sessions are cached 30 s,
   currentYearStart() 2 s (and after any local write).
 - Unreachable / paused: requests get 503 with a plain-English message (OFFLINE_MESSAGE); start-up retries every 30 s.
 - Live updates: any request that changed data (writeCount) -> `dataChanged(X-Tab-Id)` -> SSE to this server's browsers + pg_notify to the
