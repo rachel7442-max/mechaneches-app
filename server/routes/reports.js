@@ -82,7 +82,6 @@ function payrollReport(query) {
 
 const duration = n => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
 
-const xlsxType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const asDate = s => (s ? new Date(`${s}T00:00:00Z`) : null);
 
 export default function register(r) {
@@ -102,7 +101,7 @@ export default function register(r) {
       reason: m.status === 'rs' || m.status === 'rsa' ? [RS_TEXT[m.rsReason], m.rsNote].filter(Boolean).join(': ') : '',
     })));
     ws.getColumn('date').numFmt = 'mmm d, yyyy';
-    sendFile(res, Buffer.from(await wb.xlsx.writeBuffer()), `Meetings ${query.get('from')} to ${query.get('to')}.xlsx`, xlsxType);
+    sendFile(res, Buffer.from(await wb.xlsx.writeBuffer()), `Meetings ${query.get('from')} to ${query.get('to')}.xlsx`);
   });
 
   // Payroll explanation for one meeting (e.g. "class trip").
@@ -137,6 +136,6 @@ export default function register(r) {
     }))));
     ws.getColumn('date').numFmt = 'mmm d, yyyy';
     ws.getColumn('remarks').alignment = { wrapText: true, vertical: 'top' };
-    sendFile(res, Buffer.from(await wb.xlsx.writeBuffer()), `Payroll ${p.from} to ${p.to}.xlsx`, xlsxType);
+    sendFile(res, Buffer.from(await wb.xlsx.writeBuffer()), `Payroll ${p.from} to ${p.to}.xlsx`);
   });
 }

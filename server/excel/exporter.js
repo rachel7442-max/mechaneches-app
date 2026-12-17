@@ -159,19 +159,47 @@ function meetingsSheet(wb, { from, to, onlyDone = false, sheetName = 'Meeting Tr
 
 const stripName = n => String(n || '').replace(/^(mrs|mr|ms|miss|rebbetzin|rabbi|morah|dr)\.?\s+/i, '');
 
-/** what: students | mechanchos | rooms | templates | meetings | all | yearend */
-export async function buildExport(what, { includeSensitive = false, from, to } = {}) {
+function notesSheet(wb) {
+  const rows = all(`SELECT n.*, s.first_name, s.last_name, m.short_name AS mech FROM notes n
+    LEFT JOIN students s ON s.id = n.student_id LEFT JOIN mechanchos m ON m.id = n.mechaneches_id
+    ORDER BY COALESCE(n.note_date, substr(n.created_at, 1, 10)), n.id`);
+  addSheet(wb, 'Notes', [
+    { header: 'Date', key: 'date', width: 12 }, { header: 'Girl', key: 'girl', width: 22 }, { header: 'Mechaneches', key: 'mech', width: 16 },
+    { header: 'Note', key: 'text', width: 60 }, { header: 'Status', key: 'status', width: 12 }, { header: 'Written', key: 'created', width: 12 },
+  ], rows.map(n => ({
+    date: n.note_date || '', girl: n.first_name ? `${n.first_name} ${n.last_name}` : '', mech: n.mech || '',
+    text: n.text, status: n.status, created: String(n.created_at || '').slice(0, 10),
+  })));
+}
+
+/** First sheet of a finished school year's file: what it is. */
+function aboutSheet(wb, yearName) {
+  const ws = wb.addWorksheet('About');
+  ws.getColumn(1).width = 90;
+  ws.getCell('A1').value = `Mechaneches Meetings - school year ${yearName}`;
+  ws.getCell('A1').font = { bold: true, size: 16 };
+  ws.getCell('A2').value = `Saved by the app on ${new Date().toISOString().slice(0, 10)}, when the next school year was started.`;
+  ws.getCell('A4').value = 'Students = the girls at the end of the year · Meeting Tracker = all meetings · Meetings - done = only the ones that happened';
+  ws.getCell('A5').value = 'Notes = the notes written during the year · Mechanchos, Rooms, Template Slots = the setup at the end of the year';
+}
+
+/** what: students | mechanchos | rooms | templates | meetings | all | archive (a finished school year: yearName) */
+export async function buildExport(what, { includeSensitive = false, from, to, yearName = '' } = {}) {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Mechaneches Meeting Scheduling System';
   wb.created = new Date();
+  if (what === 'archive') {   // a finished school year, kept when the next one starts (USER, Dec 2026)
+    aboutSheet(wb, yearName);
+    studentsSheet(wb, false); mechanchosSheet(wb); roomsSheet(wb); templatesSheet(wb);
+    meetingsSheet(wb, {}); meetingsSheet(wb, { onlyDone: true, sheetName: 'Meetings - done' });
+    notesSheet(wb);
+    return Buffer.from(await wb.xlsx.writeBuffer());
+  }
   if (what === 'students' || what === 'all') studentsSheet(wb, includeSensitive);
   if (what === 'mechanchos' || what === 'all') mechanchosSheet(wb);
   if (what === 'rooms' || what === 'all') roomsSheet(wb);
   if (what === 'templates' || what === 'all') templatesSheet(wb);
   if (what === 'meetings' || what === 'all') meetingsSheet(wb, { from, to });
-  // End of the school year (USER): one tab with only the meetings that happened, one with all of them.
-  // (Sheet names start with "Meetings" so the importer never mistakes them for a list of girls.)
-  if (what === 'yearend') { meetingsSheet(wb, { onlyDone: true, sheetName: 'Meetings - done' }); meetingsSheet(wb, { sheetName: 'Meetings - all' }); }
   if (!wb.worksheets.length) return null;
   return Buffer.from(await wb.xlsx.writeBuffer());
 }

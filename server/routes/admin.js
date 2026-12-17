@@ -2,7 +2,8 @@
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { get, backend } from '../db.js';
-import { markYearEndDownloaded } from '../years.js';
+import { markYearEndDownloaded, listYears } from '../years.js';
+import { keepFile } from '../files.js';
 import { bad, HttpError, readBody, sendFile } from '../http.js';
 import { parseWorkbook, buildPlan, applyPlan, publicPlan } from '../excel/importer.js';
 import { buildExport } from '../excel/exporter.js';
@@ -67,7 +68,7 @@ export default function register(r) {
     if (!buffer.length) throw bad('The file is empty.');
     const parsed = await parseWorkbook(buffer);
     const token = crypto.randomBytes(16).toString('hex');
-    pending.set(token, { parsed, at: Date.now(), fileName: String(query.get('name') || 'file.xlsx') });
+    pending.set(token, { parsed, buffer, at: Date.now(), fileName: String(query.get('name') || 'file.xlsx') });
     const options = importOptions({});
     return { token, fileName: pending.get(token).fileName, sheetsUsed: parsed.sheetsUsed, plan: publicPlan(buildPlan(parsed, options)) };
   }, { rawBody: true });
@@ -80,7 +81,7 @@ export default function register(r) {
   });
 
   // Step 2: confirm -> back up the database, then apply all changes in one transaction.
-  r.post('/api/import/confirm', ({ body }) => {
+  r.post('/api/import/confirm', ({ body, user }) => {
     const p = pending.get(body.token);
     if (!p) throw new HttpError(410, 'This preview has expired. Please choose the file again.');
     const options = importOptions(body);
@@ -88,23 +89,22 @@ export default function register(r) {
     const plan = buildPlan(p.parsed, options); // fresh plan in case data changed since the preview
     const result = applyPlan(p.parsed, plan, options);
     pending.delete(body.token);
+    if (p.parsed.students?.rows.length) keepFile('students', p.fileName, p.buffer, user);
     return { result, backup };
   });
 
   r.get('/api/export/:what', async ({ params, query, res }) => {
-    const what = params.what;
-    if (!['students', 'mechanchos', 'rooms', 'templates', 'meetings', 'all', 'yearend'].includes(what)) throw bad('Unknown export.');
+    const label = { students: 'Students', mechanchos: 'Mechanchos', rooms: 'Rooms', templates: 'Weekly Templates',
+      meetings: 'Past Meetings', all: 'All Data', archive: 'All Data' }[params.what];
+    if (!label) throw bad('Unknown export.');
     // Past meetings of an archived school year: ?from=YYYY-MM-DD&to=YYYY-MM-DD&name=2026-2027
     const iso = v => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
     const from = iso(query.get('from')), to = iso(query.get('to'));
-    const buffer = await buildExport(what, { includeSensitive: query.get('sensitive') === '1', from, to });
-    const d = new Date();
-    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const label = { students: 'Students', mechanchos: 'Mechanchos', rooms: 'Rooms', templates: 'Weekly Templates', meetings: 'Past Meetings', all: 'All Data', yearend: 'Meetings end of year' }[what];
-    if (what === 'yearend') markYearEndDownloaded(); // a new school year can only start after this
-    const yearName = (query.get('name') || '').replace(/[^0-9-]/g, '');
-    if (yearName) { sendFile(res, buffer, `Mechaneches ${label} ${yearName}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); return; }
-    sendFile(res, buffer, `Mechaneches ${label} ${date}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    // archive = this school year's "All Data" (step 1 of the new-year wizard; a new year can only start after it)
+    const yearName = params.what === 'archive' ? listYears()[0].name : (query.get('name') || '').replace(/[^0-9-]/g, '');
+    const buffer = await buildExport(params.what, { includeSensitive: query.get('sensitive') === '1', from, to, yearName });
+    if (params.what === 'archive') markYearEndDownloaded();
+    sendFile(res, buffer, `Mechaneches ${label} ${yearName || today()}.xlsx`);
   });
 
   // The address other office computers use ("localhost" only works on this computer itself).

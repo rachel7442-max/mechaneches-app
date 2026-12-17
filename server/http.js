@@ -47,10 +47,15 @@ export function sendJson(res, status, data, headers = {}) {
   res.end(JSON.stringify(data));
 }
 
-export function sendFile(res, buffer, filename, contentType) {
+export const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+export const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+/** Send a download. The file name is made safe for the header (no quotes, only plain characters). */
+export function sendFile(res, buffer, filename, contentType = XLSX) {
+  const safe = String(filename || '').replace(/[^\x20-\x7e]|["\\]/g, '_') || 'file';
   res.writeHead(200, {
     'Content-Type': contentType,
-    'Content-Disposition': `attachment; filename="${filename}"`,
+    'Content-Disposition': `attachment; filename="${safe}"`,
     'Content-Length': buffer.length,
     'Cache-Control': 'no-store',
   });

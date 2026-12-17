@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { weekRange, longDate, shortDate, WEEK_STATUS, addDays } from '../api.js';
-import { useLoad, ErrorBox, Loading } from '../components/ui.jsx';
+import { weekRange, longDate, shortDate, WEEK_STATUS, addDays, dayOf, DAYS } from '../api.js';
+import { useLoad, ErrorBox, Loading, Modal } from '../components/ui.jsx';
 import Icon from '../components/Icon.jsx';
 import { ScheduleTab, StatusForm } from './Week.jsx';
 import { RemindersBox } from '../components/Notes.jsx';
@@ -8,11 +8,14 @@ import { RemindersBox } from '../components/Notes.jsx';
 /** Home page: this week's schedule, ready to mark and edit. */
 export default function Dashboard() {
   const { data, error } = useLoad('/api/dashboard');
+  const [printing, setPrinting] = useState(false);
   if (error) return <ErrorBox error={error} />;
   if (!data) return <Loading />;
   const w = data.thisWeek;
   const ready = w && (w.slots > 0 || w.meetings > 0);
   const next = data.nextWeek && (data.nextWeek.slots > 0 || data.nextWeek.meetings > 0) ? data.nextWeek : null;
+  // USER (Dec 2026): today's printing on the Dashboard; the whole week's printing stays on each week's Print button.
+  const today = data.today >= data.thisWeekStart && data.today <= addDays(data.thisWeekStart, 4) ? dayOf(data.today) : null;
 
   return (
     <>
@@ -23,13 +26,22 @@ export default function Dashboard() {
         </div>
         <div className="week-status">
           {ready && <span className={`badge big ${WEEK_STATUS[w.status].cls}`}>{WEEK_STATUS[w.status].label}</span>}
-          {ready && <a className="btn" href={`#/weeks/${w.id}?tab=publish`}><Icon name="print" size={18} /> Print</a>}
+          {ready && today !== null && <button onClick={() => setPrinting(true)}><Icon name="print" size={18} /> Print today</button>}
           {next
             ? <a className="btn" href={`#/weeks/${next.id}`}>Next week <Icon name="chevronRight" size={18} /></a>
             : <a className="btn" href="#/weeks">Prepare next week <Icon name="chevronRight" size={18} /></a>}
         </div>
       </div>
 
+      {printing && (
+        <Modal title={`Print today · ${DAYS[today]}`} onClose={() => setPrinting(false)}>
+          <div className="print-today">
+            <a className="btn" href={`#/print/${w.id}/mechanchos?days=${today}&from=dash`}><Icon name="print" size={18} /> Mechaneches pages</a>
+            <a className="btn" href={`#/print/${w.id}/passes?days=${today}&sort=class&from=dash`}><Icon name="print" size={18} /> Student passes</a>
+            <a className="btn" href={`#/print/${w.id}/board?changes=1&from=dash`}><Icon name="print" size={18} /> Weekly schedule (latest)</a>
+          </div>
+        </Modal>
+      )}
       {data.keepAwakeLate && <div className="warn-box"><Icon name="alert" size={18} /> The vacation keep-awake hasn't run since {shortDate(data.keepAwakeLate)} – check cron-job.org</div>}
       {data.activeStudents === 0 && (
         <div className="warn-box"><Icon name="alert" size={18} /> The system is empty. Start by <a href="#/import">importing your Excel workbook</a>.</div>

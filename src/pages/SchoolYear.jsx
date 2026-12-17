@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { api, longDate, shortDate, addDays, dayOf } from '../api.js';
+import { api, longDate, shortDate, addDays, dayOf, formatDateTime } from '../api.js';
 import { useLoad, Modal, ErrorBox, Loading, useSaver, toast } from '../components/ui.jsx';
 import Icon from '../components/Icon.jsx';
 
@@ -57,7 +57,8 @@ function NewYearWizard({ onClose }) {
         <ul className="summary-list">
           <li><span className="num">{r.studentsAdded}</span> new girls added, <span className="num">{r.studentsUpdated}</span> returning girls updated</li>
           <li><span className="num">{r.studentsDeleted}</span> girls who are not on the new list were removed</li>
-          <li><span className="num">{r.meetingsDeleted}</span> meetings from last year deleted</li>
+          <li><span className="num">{r.meetingsDeleted}</span> meetings and <span className="num">{r.notesDeleted}</span> notes from last year deleted</li>
+          <li>Last year is saved as <strong>Mechaneches All Data {r.archived}</strong>: Data page → Past school years</li>
           <li>Weekly templates, rooms, Mechanchos and office accounts were kept</li>
         </ul>
       </Modal>
@@ -79,9 +80,9 @@ function NewYearWizard({ onClose }) {
       <ErrorBox error={error} />
 
       <div className={`step-download ${downloaded ? 'ok-box' : 'warn-box'}`}>
-        <strong>1. Download this year's meeting tracker</strong>
+        <strong>1. Download this year's data</strong>
         <div style={{ marginTop: 8 }}>
-          <a className="btn" href="/api/export/yearend" download onClick={() => setDownloaded(true)}><Icon name="download" size={18} /> This year's meetings (Excel)</a>
+          <a className="btn" href="/api/export/archive" download onClick={() => setDownloaded(true)}><Icon name="download" size={18} /> This year's data (Excel)</a>
           {downloaded && <span style={{ marginLeft: 10 }}>✓ Downloaded</span>}
         </div>
       </div>
@@ -115,7 +116,9 @@ function NewYearWizard({ onClose }) {
         <ul className="summary-list">
           <li><Icon name="trash" size={18} /> <strong>Delete</strong> <span className="num">{p.archive.meetings}</span> meetings
             {p.archive.meetings > 0 && <> ({range(p.archive.f, p.archive.l)})</>}
-            {!downloaded && <div className="small-text" style={{ color: 'var(--danger, #b42318)' }}>Download the meeting tracker first (step 1).</div>}</li>
+            {' '}and all notes
+            {!downloaded && <div className="small-text" style={{ color: 'var(--danger, #b42318)' }}>Download this year's data first (step 1).</div>}
+            <div className="muted small-text">Saved first as "Mechaneches All Data {info.years[0]?.name}" (Data page → Past school years).</div></li>
           <li><Icon name="plus" size={18} /> <strong>Add</strong> <span className="num">{st.add.length}</span> new girls
             {st.add.length > 0 && <details><summary>Show</summary><ul>{st.add.map((s, i) => <li key={i}>{s.first} {s.last} – {s.className || 'no class'} – {s.mech || 'no Mechaneches'}</li>)}</ul></details>}</li>
           <li><Icon name="students" size={18} /> <strong>Keep</strong> <span className="num">{st.update.length + st.unchanged}</span> returning girls (matched by name)
@@ -144,30 +147,23 @@ function NewYearWizard({ onClose }) {
   );
 }
 
-/** Settings card: download the meetings of any school year. */
+/** Finished school years: the "All Data" Excel saved when the next year started (Data page + Settings). */
 export function PastYearsCard() {
-  const { data, error } = useLoad('/api/years');
+  const { data, error } = useLoad('/api/year-archives');
   return (
     <div className="card">
       <h2>Past school years</h2>
       <ErrorBox error={error} />
-      {!data ? <Loading /> : (
+      {!data ? <Loading /> : !data.archives.length ? <p className="muted">None yet. Saved here when a new school year is started.</p> : (
         <div className="table-wrap" style={{ border: '1px solid var(--border)', borderRadius: 10 }}>
           <table>
-            <thead><tr><th>School year</th><th>Meetings</th><th>Dates</th><th></th></tr></thead>
-            <tbody>{data.years.map(y => {
-              const qs = new URLSearchParams({ name: y.name });
-              if (y.start !== '0000-01-01') qs.set('from', y.start); else qs.set('from', '0000-01-01');
-              if (y.end) qs.set('to', y.end);
-              return (
-                <tr key={`${y.id}-${y.start}`}>
-                  <td><strong>{y.name}</strong> {y.current && <span className="badge blue">current</span>}</td>
-                  <td>{y.meetings} <span className="muted small-text">({y.completed} completed)</span></td>
-                  <td className="muted small-text">{y.firstDate ? range(y.firstDate, y.lastDate) : '—'}</td>
-                  <td className="actions-cell">{y.meetings > 0 && <a className="btn small" href={`/api/export/meetings?${qs}`} download><Icon name="download" size={16} /> Excel</a>}</td>
-                </tr>
-              );
-            })}</tbody>
+            <tbody>{data.archives.map(a => (
+              <tr key={a.id}>
+                <td><strong>{a.name}</strong><div className="muted small-text">{a.fileName}</div></td>
+                <td className="muted small-text">Saved {formatDateTime(a.createdAt)}{a.createdBy ? ` · ${a.createdBy}` : ''}</td>
+                <td className="actions-cell"><a className="btn small" href={`/api/year-archives/${a.id}`} download><Icon name="download" size={16} /> Download</a></td>
+              </tr>
+            ))}</tbody>
           </table>
         </div>
       )}

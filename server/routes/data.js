@@ -4,7 +4,7 @@ import { today } from '../dates.js';
 import { currentYearStart } from '../years.js';
 import { bad, notFound, readBody } from '../http.js';
 import { parseClassList, fullKey } from '../excel/importer.js';
-import { clean, requireText, toBool, intOrNull } from '../util.js';
+import { clean, requireText, toBool, intOrNull, stripTitle } from '../util.js';
 
 const STUDENT_SELECT = `SELECT s.id, s.first_name AS firstName, s.last_name AS lastName, s.class_name AS className,
   s.mechaneches_id AS mechanechesId, m.short_name AS mechanechesName, m.display_name AS mechanechesDisplayName,
@@ -91,37 +91,71 @@ export default function register(r) {
     return { meetings, today: today() };
   });
 
-  // Excel with Name + Class -> what would change (nothing is saved here; the window then sends /api/students/classes).
+  // New semester: Excel with Name + Class and/or Mechaneches -> what would change (nothing saved; the window then sends
+  // /api/students/classes). Mechaneches matched by short name or display name, titles ignored ("Mrs. Levy" = "Levy").
   r.post('/api/students/classes/preview', async ({ req }) => {
     const buffer = await readBody(req, 25 * 1024 * 1024);
     if (!buffer.length) throw bad('The file is empty.');
     const rows = await parseClassList(buffer);
     const girls = all('SELECT id, first_name, last_name, class_name FROM students WHERE active = 1 ORDER BY last_name, first_name, id');
     const byKey = new Map(girls.map(g => [fullKey(g.first_name, g.last_name), g]));
-    const seen = new Set(), notFound = [], classes = {};
+    const mechKey = t => stripTitle(t).toLowerCase().replace(/\s+/g, ' ');
+    const mechByName = new Map();
+    for (const m of all('SELECT id, short_name, display_name FROM mechanchos ORDER BY active DESC, id')) {
+      for (const n of [m.short_name, m.display_name]) if (n && !mechByName.has(mechKey(n))) mechByName.set(mechKey(n), m.id);
+    }
+    const seen = new Set(), notFound = [], classes = {}, mechs = {}, unknownMechs = new Set();
     for (const row of rows) {
       const g = byKey.get(row.key);
       if (!g) { notFound.push(row.name); continue; }
-      if (!row.className) continue;   // empty class cell: leave her class as it is
-      seen.add(g.id); classes[g.id] = row.className;
+      if (row.className) { seen.add(g.id); classes[g.id] = row.className; }   // empty cell: leave it as it is
+      if (row.mech) {
+        const id = mechByName.get(mechKey(row.mech));
+        seen.add(g.id);
+        if (id) mechs[g.id] = id;
+        else { const short = stripTitle(row.mech); mechs[g.id] = 'new:' + short; unknownMechs.add(short); }   // added on Save
+      }
     }
     const notInFile = girls.filter(g => !seen.has(g.id)).map(g => `${g.first_name} ${g.last_name}`);
-    return { classes, notFound, notInFile, rows: rows.length };
+    return { classes, mechs, unknownMechs: [...unknownMechs], notFound, notInFile, rows: rows.length };
   }, { rawBody: true });
 
-  // Change classes (end of semester): [{ id, className }]. Past meetings keep the class she was in then.
+  // New semester: [{ id, className?, mechanechesId? }]. Only her record changes. Meetings keep the class and Mechaneches
+  // they had (the tracker / history stay as they were); coming meetings show her new class on passes.
   r.post('/api/students/classes', ({ body }) => {
+    // A Mechaneches from the file who isn't in the app yet is added (like the yearly girls-list upload does).
+    const newMech = name => {
+      const short = clean(stripTitle(name));
+      if (!short) return null;
+      const m = get('SELECT id FROM mechanchos WHERE short_name = ? COLLATE NOCASE', short);
+      return m ? m.id : run("INSERT INTO mechanchos (short_name, display_name, phone, email, notes, active) VALUES (?, ?, '', '', '', 1)",
+        short, `Mrs. ${short}`).lastInsertRowid;
+    };
     const changes = Array.isArray(body.changes) ? body.changes : [];
-    if (!changes.length) throw bad('No class was changed.');
+    if (!changes.length) throw bad('Nothing was changed.');
     let n = 0;
     transaction(() => {
       for (const c of changes) {
-        const id = Number(c.id), cls = clean(c.className);
-        const s = get('SELECT class_name FROM students WHERE id = ?', id);
-        if (!s || s.class_name === cls) continue;
-        run("UPDATE students SET class_name = ?, updated_at = datetime('now') WHERE id = ?", cls, id);
-        newClassOnComingMeetings(id, cls);
-        n++;
+        const id = Number(c.id);
+        const s = get('SELECT class_name, mechaneches_id FROM students WHERE id = ?', id);
+        if (!s) continue;
+        let changed = false;
+        if (c.className !== undefined) {
+          const cls = clean(c.className);
+          if (s.class_name !== cls) {
+            run("UPDATE students SET class_name = ?, updated_at = datetime('now') WHERE id = ?", cls, id);
+            newClassOnComingMeetings(id, cls);
+            changed = true;
+          }
+        }
+        if (c.mechanechesId !== undefined) {
+          const m = /^new:/.test(String(c.mechanechesId)) ? newMech(String(c.mechanechesId).slice(4)) : checkMech(c.mechanechesId);
+          if ((s.mechaneches_id ?? null) !== m) {
+            run("UPDATE students SET mechaneches_id = ?, updated_at = datetime('now') WHERE id = ?", m, id);
+            changed = true;
+          }
+        }
+        if (changed) n++;
       }
     });
     return { changed: n };

@@ -2,6 +2,7 @@ import React from 'react';
 import { api } from '../api.js';
 import { ErrorBox, useForm, useSaver } from '../components/ui.jsx';
 import Logo from '../components/Logo.jsx';
+import SchoolLogo from '../components/SchoolLogo.jsx';
 
 export default function Login({ needsSetup, offline, offlineMessage, onRetry, onLoggedIn }) {
   const [form, set] = useForm({ username: '', displayName: '', password: '', password2: '' });
@@ -29,7 +30,7 @@ export default function Login({ needsSetup, offline, offlineMessage, onRetry, on
   return (
     <div className="login-wrap">
       <form className="login" onSubmit={submit}>
-        <div className="login-logo"><Logo size={52} /></div>
+        <div className="login-logo"><SchoolLogo className="login-school-logo" fallback={<Logo size={52} />} /></div>
         <h1>{needsSetup ? 'Welcome! Create the first office account' : 'Mechaneches Meetings'}</h1>
         <p className="sub">{needsSetup
           ? 'This is the first time the system is being used. Create an account for yourself. You can add more office staff later in Settings.'

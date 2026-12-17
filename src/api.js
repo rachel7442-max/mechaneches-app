@@ -53,6 +53,28 @@ export function formatTime(t) {
   return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
+/** USER (Dec 2026): typing a period fills in its usual time, from the existing slots (= the Master Grid pattern: meetings
+ *  every 15 minutes from the period's start, e.g. period 1 = 9:15, 9:30, 9:45; period 2 = 10:05, 10:20, 10:35).
+ *  The period's start = its most used time. Times on that 15-minute pattern come first, in order; a time this
+ *  Mechaneches already has on that day is skipped (her 2nd meeting in period 1 gets 9:30). Odd one-off times
+ *  (e.g. a single 10:30) are only used after that. Nothing free / unknown period = ''. */
+export function guessTime(slots, { period, day, mechanechesId, exceptId }) {
+  const p = String(period ?? '').trim();
+  if (!p) return '';
+  const others = slots.filter(s => s.id !== exceptId && !s.isRemoved);
+  const count = new Map();
+  for (const s of others) if (String(s.period ?? '').trim() === p) count.set(s.time, (count.get(s.time) || 0) + 1);
+  if (!count.size) return '';
+  const mins = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const times = [...count.keys()].sort();
+  const start = times.reduce((a, t) => (count.get(t) > count.get(a) ? t : a), times[0]);
+  const onPattern = t => mins(t) >= mins(start) && (mins(t) - mins(start)) % 15 === 0;
+  const order = [...times.filter(onPattern), ...times.filter(t => !onPattern(t))];
+  const taken = new Set(others.filter(s => mechanechesId && String(s.mechanechesId) === String(mechanechesId) && s.day === Number(day)).map(s => s.time));
+  const t = order.find(x => !taken.has(x));
+  return t ? shortTime(t) : '';
+}
+
 /** '13:10' -> '1:10' (for the time input box, the way the office writes times) */
 export function shortTime(t) {
   if (!t) return '';

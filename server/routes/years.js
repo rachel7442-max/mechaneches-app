@@ -3,10 +3,15 @@
 //  - girls NOT in the file are deleted (their archived meetings keep their name - snapshots),
 //  - all weeks and meetings before the new start date are DELETED (user decision, Dec 2026: the office downloads the
 //    Meeting Tracker Excel first, in step 1 of the wizard; the 'newyear' backup still has everything),
+//  - all notes are deleted too (USER, Dec 2026: "everything else from the past year should be deleted"),
+//  - FIRST the whole year is saved as one Excel ("Mechaneches All Data 2026-2027", table year_archives) that can be
+//    downloaded on the Data page,
 //  - weekly templates, rooms, Mechanchos and office users are kept.
 import crypto from 'node:crypto';
 import { all, get, run, transaction } from '../db.js';
-import { bad, HttpError, readBody } from '../http.js';
+import { bad, HttpError, readBody, notFound, sendFile } from '../http.js';
+import { keepFile } from '../files.js';
+import { buildExport } from '../excel/exporter.js';
 import { clean } from '../util.js';
 import { isIsoDate, sundayOf, today } from '../dates.js';
 import { currentYearStart, yearLabel, listYears, yearEndDownloadedRecently } from '../years.js';
@@ -45,6 +50,16 @@ function checkStart(raw) {
 }
 
 export default function register(r) {
+  // Finished school years (Data page): the Excel saved when the next year started.
+  r.get('/api/year-archives', () => ({
+    archives: all('SELECT id, name, file_name AS fileName, size, created_at AS createdAt, created_by AS createdBy FROM year_archives ORDER BY id DESC'),
+  }));
+  r.get('/api/year-archives/:id', ({ params, res }) => {
+    const a = get('SELECT file_name, data FROM year_archives WHERE id = ?', Number(params.id));
+    if (!a) throw notFound('This file no longer exists.');
+    sendFile(res, Buffer.from(a.data, 'base64'), a.file_name);
+  });
+
   r.get('/api/years', () => {
     const suggested = sundayOf(today());
     return { years: listYears(), currentStart: currentYearStart(), suggestedStart: suggested, suggestedName: yearLabel(suggested) };
@@ -60,7 +75,7 @@ export default function register(r) {
     }
     for (const [k, v] of pending) if (Date.now() - v.at > 30 * 60 * 1000) pending.delete(k);
     const token = crypto.randomBytes(16).toString('hex');
-    pending.set(token, { parsed, start, at: Date.now() });
+    pending.set(token, { parsed, start, at: Date.now(), buffer, fileName: String(query.get('name') || 'girls.xlsx') });
     const p = preview(parsed, start);
     return {
       token, start, suggestedName: yearLabel(start), fileName: String(query.get('name') || ''),
@@ -69,14 +84,19 @@ export default function register(r) {
     };
   }, { rawBody: true });
 
-  r.post('/api/years/confirm', ({ body }) => {
+  r.post('/api/years/confirm', async ({ body, user }) => {
     const p = pending.get(body.token);
     if (!p) throw new HttpError(410, 'This preview has expired. Please choose the file again.');
     const start = checkStart(p.start);
     if (!yearEndDownloadedRecently()) throw bad("Please download this year's meetings (step 1) before starting the new school year.");
     const name = clean(body.name) || yearLabel(start);
     const backup = makeBackup('newyear');
+    const oldYear = listYears()[0].name;   // the year that is ending
+    const archive = await buildExport('archive', { yearName: oldYear });
     const result = transaction(() => {
+      run('INSERT INTO year_archives (name, file_name, data, size, created_by) VALUES (?, ?, ?, ?, ?)',
+        oldYear, `Mechaneches All Data ${oldYear}.xlsx`, archive.toString('base64'), archive.length, user?.displayName || user?.username || '');
+      const notesDeleted = run('DELETE FROM notes').changes;
       const fresh = preview(p.parsed, start); // re-check against the data as it is now
       run('INSERT INTO school_years (name, start_date) VALUES (?, ?)', name, start);
       const imported = applyPlan(p.parsed, fresh.plan, OPTIONS);
@@ -86,9 +106,10 @@ export default function register(r) {
       run(`DELETE FROM week_slots WHERE week_id IN (${old})`, start);
       const weeksDeleted = run('DELETE FROM weeks WHERE week_start < ?', start).changes;
       for (const s of fresh.toDelete) run('DELETE FROM students WHERE id = ?', s.id);
-      return { ...imported, studentsDeleted: fresh.toDelete.length, meetingsDeleted, weeksDeleted };
+      return { ...imported, studentsDeleted: fresh.toDelete.length, meetingsDeleted, weeksDeleted, notesDeleted, archived: oldYear };
     });
     pending.delete(body.token);
+    keepFile('students', p.fileName, p.buffer, user);
     return { result, backup, name, start };
   });
 }

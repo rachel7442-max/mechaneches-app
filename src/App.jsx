@@ -11,12 +11,14 @@ import ImportPage from './pages/Import.jsx';
 import ExportPage from './pages/Export.jsx';
 import Settings from './pages/Settings.jsx';
 import Weeks from './pages/Weeks.jsx';
-import PrintPage from './pages/Print.jsx';
+import PrintPage, { GirlSheets } from './pages/Print.jsx';
 import PublishHome from './pages/PublishHome.jsx';
 import Notes from './pages/Notes.jsx';
 import Reports from './pages/Reports.jsx';
 import Icon from './components/Icon.jsx';
 import Logo from './components/Logo.jsx';
+import SchoolLogo from './components/SchoolLogo.jsx';
+import Data from './pages/Data.jsx';
 
 // Pages, in sidebar order. Later stages add Meeting Tracker, Notes, Publishing, Reports.
 const PAGES = [
@@ -27,6 +29,7 @@ const PAGES = [
   { path: 'notes', label: 'Notes', icon: 'file', component: Notes },
   { section: 'Data Management' },
   { path: 'students', label: 'Students', icon: 'students', component: Students },
+  { path: 'data', label: 'Data', icon: 'import', component: Data },
   { path: 'reports', label: 'Reports', icon: 'database', component: Reports },
   { path: 'mechanchos', label: 'Mechanchos', icon: 'mechanchos', component: Mechanchos, hidden: true }, // reached from Settings
   { path: 'rooms', label: 'Rooms', icon: 'rooms', component: Rooms, hidden: true }, // in Settings
@@ -70,7 +73,7 @@ export default function App() {
 
   const [base, sub, third] = route.split('/');
   // Print documents: own page without the sidebar.
-  if (base === 'print') return <PrintPage key={window.location.hash} weekId={sub} doc={third} />;
+  if (base === 'print') return sub === 'girls' ? <GirlSheets key={window.location.hash} /> : <PrintPage key={window.location.hash} weekId={sub} doc={third} />;
   const page = PAGES.find(p => p.path === base) || PAGES[0];
   const Page = page.component;
 
@@ -82,6 +85,7 @@ export default function App() {
   return (
     <div className="layout">
       <aside className="sidebar">
+        <SchoolLogo className="sidebar-logo" />
         <div className="brand">
           <Logo />
           <div>
@@ -106,6 +110,7 @@ export default function App() {
         </div>
       </aside>
       <main className="main">
+        <SchoolLogo className="app-print-logo" />
         {auth.restartNeeded && (
           <div className="warn-box no-print"><strong>The app was updated.</strong> Please restart it so everything works: close the app's window
             (on the Mac: the Terminal window; on Windows: the black window) and start it again. On the school server it restarts by itself after UPDATE-APP.</div>

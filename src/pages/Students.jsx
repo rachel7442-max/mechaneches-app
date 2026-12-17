@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import { RemindersBox } from '../components/Notes.jsx';
+import { PhotoBox } from '../components/Photos.jsx';
 import { api, matches, formatTime, shortDate, STATUS, RS_REASONS } from '../api.js';
 import { useLoad, Modal, ErrorBox, Loading, useForm, useSaver, toast } from '../components/ui.jsx';
 
@@ -46,7 +47,7 @@ export default function Students() {
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <button className="primary" onClick={() => setEditing({})}><Icon name="plus" size={18} /> Add a student</button>
-          <button onClick={() => setClassesOpen(true)}>Change classes</button>
+          <button onClick={() => setClassesOpen(true)}>New semester</button>
           <a className="btn" href="/api/export/meetings" download><Icon name="download" size={18} /> Meeting tracker (Excel)</a>
         </div>
       </div>
@@ -98,39 +99,68 @@ export default function Students() {
         <StudentForm student={editing} mechanchos={mechanchos} classes={classes}
           onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />
       )}
-      {classesOpen && <ClassesForm students={students} classes={classes}
+      {classesOpen && <SemesterForm students={students} classes={classes} mechanchos={mechanchos}
         onClose={() => setClassesOpen(false)} onSaved={() => { setClassesOpen(false); reload(); }} />}
     </>
   );
 }
 
-/** End of semester: upload an Excel with Name + new Class (the school mixes the classes), check, fix single girls, Save. */
-function ClassesForm({ students, classes, onClose, onSaved }) {
+/** "12 names were not found  ▸ Show" */
+function NameList({ items, text }) {
+  if (!items?.length) return null;
+  return (
+    <div className="warn-box" style={{ marginTop: 12 }}>{items.length} {text}
+      <details><summary>Show</summary><ul>{items.map((n, i) => <li key={i}>{n}</li>)}</ul></details></div>
+  );
+}
+
+/** New semester: upload an Excel with Name + new Class and/or Mechaneches (the school mixes classes), check, fix single
+ *  girls, Save. Only her record changes; past meetings keep the class and Mechaneches they had. */
+function SemesterForm({ students, classes, mechanchos, onClose, onSaved }) {
+  const [doClass, setDoClass] = useState(true);
+  const [doMech, setDoMech] = useState(true);
   const [edits, setEdits] = useState({});       // girl id -> new class
-  const [file, setFile] = useState(null);       // { name, notFound, notInFile }
+  const [mechEdits, setMechEdits] = useState({}); // girl id -> new Mechaneches id ('' = none)
+  const [file, setFile] = useState(null);       // { name, notFound, notInFile, unknownMechs }
   const [search, setSearch] = useState('');
   const fileRef = useRef(null);
   const { busy, error, setError, save } = useSaver();
 
+  const curMech = s => (s.mechanechesId ? String(s.mechanechesId) : '');
   const finalOf = s => (edits[s.id] !== undefined ? edits[s.id] : s.className || '').trim();
-  const changes = students.filter(s => finalOf(s) !== (s.className || '')).map(s => ({ id: s.id, className: finalOf(s) }));
+  const finalMech = s => (mechEdits[s.id] !== undefined ? mechEdits[s.id] : curMech(s));
+  const classChanged = s => doClass && finalOf(s) !== (s.className || '');
+  const mechChanged = s => doMech && finalMech(s) !== curMech(s);
+  const changes = students.filter(s => classChanged(s) || mechChanged(s)).map(s => ({
+    id: s.id,
+    ...(classChanged(s) ? { className: finalOf(s) } : {}),
+    ...(mechChanged(s) ? { mechanechesId: finalMech(s) || null } : {}),
+  }));
+  const mechName = id => String(id || '').startsWith('new:') ? String(id).slice(4) : mechanchos.find(m => String(m.id) === String(id))?.shortName || '';
   const girls = [...students].sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName))
-    .filter(s => matches(search, s.firstName, s.lastName, s.className, edits[s.id]));
+    .filter(s => matches(search, s.firstName, s.lastName, s.className, edits[s.id], s.mechanechesName, mechName(mechEdits[s.id])));
+  const mechOptions = mechanchos.filter(m => m.active);
 
   const upload = async f => {
     if (fileRef.current) fileRef.current.value = '';
     if (!f) return;
     if (!/\.xlsx$/i.test(f.name)) { setError('Please choose an Excel file ending in .xlsx'); return; }
     const res = await save(() => api.upload('/api/students/classes/preview', f));
-    if (res) { setEdits(res.classes); setFile({ name: f.name, notFound: res.notFound, notInFile: res.notInFile }); }
+    if (res) {
+      setEdits(res.classes);
+      setMechEdits(Object.fromEntries(Object.entries(res.mechs).map(([k, v]) => [k, String(v)])));
+      setDoClass(Object.keys(res.classes).length > 0);
+      setDoMech(Object.keys(res.mechs).length > 0 || res.unknownMechs.length > 0);
+      setFile({ name: f.name, notFound: res.notFound, notInFile: res.notInFile, unknownMechs: res.unknownMechs });
+    }
   };
   const submit = async () => {
     const res = await save(() => api.post('/api/students/classes', { changes }));
-    if (res) { toast(`${res.changed} girls changed class`); onSaved(); }
+    if (res) { toast(`${res.changed} girls changed`); onSaved(); }
   };
 
   return (
-    <Modal wide title="Change classes" onClose={onClose}
+    <Modal wide="xl" title="New semester" onClose={onClose}
       footer={<div className="right">
         <span className="muted">{changes.length} girls change</span>
         <button onClick={onClose}>Cancel</button>
@@ -140,39 +170,47 @@ function ClassesForm({ students, classes, onClose, onSaved }) {
       <datalist id="class-list-all">{classes.map(c => <option key={c} value={c} />)}</datalist>
       <div className="classes-form">
         <div>
+          <label className="check"><input type="checkbox" checked={doClass} onChange={e => setDoClass(e.target.checked)} /> Change classes</label>
+          <label className="check" style={{ marginBottom: 12 }}><input type="checkbox" checked={doMech} onChange={e => setDoMech(e.target.checked)} /> Change Mechanchos</label>
           <div className="dropzone" role="button" tabIndex={0} onClick={() => fileRef.current?.click()}
             onKeyDown={e => { if (e.key === 'Enter') fileRef.current?.click(); }}
             onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); upload(e.dataTransfer.files[0]); }}>
             <Icon name="file" size={30} className="drop-icon" /><br />
-            {busy ? 'Reading…' : file ? file.name : 'Excel with the new classes'}
-            <div className="muted small-text" style={{ marginTop: 4 }}>Columns: Name, Class</div>
+            {busy ? 'Reading…' : file ? file.name : 'Excel with the new list'}
+            <div className="muted small-text" style={{ marginTop: 4 }}>Columns: Name, Class and/or Mechaneches</div>
           </div>
           <input ref={fileRef} type="file" accept=".xlsx" hidden onChange={e => upload(e.target.files[0])} />
-          {file?.notFound.length > 0 && (
-            <div className="warn-box" style={{ marginTop: 12 }}>{file.notFound.length} names in the file were not found
-              <details><summary>Show</summary><ul>{file.notFound.map((n, i) => <li key={i}>{n}</li>)}</ul></details></div>
-          )}
-          {file?.notInFile.length > 0 && (
-            <div className="warn-box" style={{ marginTop: 12 }}>{file.notInFile.length} girls are not in the file (class unchanged)
-              <details><summary>Show</summary><ul>{file.notInFile.map((n, i) => <li key={i}>{n}</li>)}</ul></details></div>
-          )}
+          <NameList items={file?.unknownMechs} text="new Mechanchos will be added" />
+          <NameList items={file?.notFound} text="names in the file were not found" />
+          <NameList items={file?.notInFile} text="girls are not in the file (unchanged)" />
         </div>
         <div>
           <input type="search" placeholder="Search…" value={search} onChange={e => setSearch(e.target.value)} aria-label="Search girls" style={{ marginBottom: 8 }} />
           <div className="table-wrap" style={{ maxHeight: 440, overflowY: 'auto' }}>
             <table>
-              <thead><tr><th>Name</th><th>Class</th><th>New class</th></tr></thead>
-              <tbody>{girls.map(s => {
-                const f = finalOf(s), changed = f !== (s.className || '');
-                return (
-                  <tr key={s.id} className={changed ? 'row-changed' : ''}>
-                    <td>{s.lastName}, {s.firstName}</td>
+              <thead><tr><th>Name</th>
+                {doClass && <><th>Class</th><th>New class</th></>}
+                {doMech && <><th>Mechaneches</th><th>New Mechaneches</th></>}</tr></thead>
+              <tbody>{girls.map(s => (
+                <tr key={s.id} className={classChanged(s) || mechChanged(s) ? 'row-changed' : ''}>
+                  <td>{s.lastName}, {s.firstName}</td>
+                  {doClass && <>
                     <td className="muted">{s.className}</td>
-                    <td><input value={edits[s.id] ?? s.className ?? ''} list="class-list-all" style={{ width: 110 }}
+                    <td><input value={edits[s.id] ?? s.className ?? ''} list="class-list-all" style={{ width: 80 }}
                       onChange={e => setEdits({ ...edits, [s.id]: e.target.value })} aria-label={`New class for ${s.firstName} ${s.lastName}`} /></td>
-                  </tr>
-                );
-              })}</tbody>
+                  </>}
+                  {doMech && <>
+                    <td className="muted">{s.mechanechesName}</td>
+                    <td><select value={finalMech(s)} style={{ width: 140 }}
+                      onChange={e => setMechEdits({ ...mechEdits, [s.id]: e.target.value })} aria-label={`New Mechaneches for ${s.firstName} ${s.lastName}`}>
+                      <option value="">—</option>
+                      {mechOptions.map(m => <option key={m.id} value={String(m.id)}>{m.shortName}</option>)}
+                      {(file?.unknownMechs || []).map(n => <option key={n} value={'new:' + n}>{n} (new)</option>)}
+                      {s.mechanechesId && !mechOptions.some(m => m.id === s.mechanechesId) && <option value={curMech(s)}>{s.mechanechesName}</option>}
+                    </select></td>
+                  </>}
+                </tr>
+              ))}</tbody>
             </table>
           </div>
         </div>
@@ -215,6 +253,7 @@ export function StudentForm({ student, mechanchos, classes, onClose, onSaved }) 
   return (
     <Modal wide title={isNew ? 'Add a student' : `${student.firstName} ${student.lastName}`} onClose={onClose}
       footer={<>
+        {!isNew && <a className="btn" href={`#/print/girls?id=${student.id}`}><Icon name="print" size={18} /> Her page</a>}
         <div className="right">
           <button type="button" onClick={onClose}>Cancel</button>
           <button className="primary" disabled={busy} onClick={submit}>{busy ? 'Saving…' : 'Save'}</button>
@@ -222,6 +261,8 @@ export function StudentForm({ student, mechanchos, classes, onClose, onSaved }) 
       </>}>
       <form onSubmit={submit}>
         <ErrorBox error={error} />
+        <div className="student-top">
+        <div className="student-fields">
         <div className="row">
           <div className="field"><label>First name<input value={form.firstName} onChange={set('firstName')} required /></label></div>
           <div className="field"><label>Last name<input value={form.lastName} onChange={set('lastName')} required /></label></div>
@@ -237,6 +278,9 @@ export function StudentForm({ student, mechanchos, classes, onClose, onSaved }) 
               {options.map(m => <option key={m.id} value={String(m.id)}>{m.displayName} ({m.shortName}){m.active ? '' : ' – inactive'}</option>)}
             </select>
           </label></div>
+        </div>
+        </div>
+        {!isNew && <PhotoBox studentId={student.id} />}
         </div>
         <div className="field sensitive">
           <label><Icon name="lock" size={16} /> Additional information (office only)

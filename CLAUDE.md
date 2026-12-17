@@ -64,6 +64,12 @@ START-APP-MAC.command    Mac double-click launcher
 - Errors shown to users are plain-English messages thrown as `bad('...')` / `HttpError`.
 - Times stored as `'HH:MM'` 24h. **Input rule: hours 1–6 without AM/PM are PM** ("1:10" = 13:10). Excel time
   values/Date objects are read via UTC hours. Display as "1:10 PM".
+- PERIOD -> TIME (USER, Dec 2026): in the slot forms (template, week availability, last-minute "Add a meeting", which now also has
+  a Period box) typing a period fills in its usual time from the existing slots (`guessTime` in src/api.js, hook `usePeriodTime`
+  in ui.jsx). Pattern = the Master Grid: meetings every 15 min from the period's start (its most used time), e.g. period 1 =
+  9:15, 9:30, 9:45; period 2 = 10:05, 10:20, 10:35. Times on that pattern first, in order, skipping a time this Mechaneches
+  already has that day; odd one-off times last. The time keeps following the period until the user types her own time.
+  Hint "Usual time for period N".
 - Days: `day_of_week` 0=Sunday … 4=Thursday. USER (Dec 2026): NO meetings on Friday — `SCHOOL_DAYS` (src/api.js) for every
   day list/grid/choice, server accepts 0..4 only, week labels end Thursday. `DAYS` (still 6 names) is only for naming dates.
   The schedule (Dashboard + week Schedule tab) AND the printed notice board always show Sun–Thu; empty days say
@@ -118,14 +124,19 @@ START-APP-MAC.command    Mac double-click launcher
   Everything dated before it is ARCHIVED: excluded from priorities, Students page counts/history, weeks list, prev-week,
   current "Past meetings" export; weeks before it can't be opened. Still downloadable per year (Settings → Past school years,
   `/api/export/meetings?from=&to=&name=`).
-- Settings → "Start a new school year" wizard (USER DECISIONS): step 1 = download this year's meetings
-  (/api/export/yearend = 2 tabs "Meetings - done" (completed only) + "Meetings - all", tracker layout). The start button is
+- Settings → "Start a new school year" wizard (USER DECISIONS): step 1 = download this year's data
+  (/api/export/archive = the same "Mechaneches All Data <year>" file that is kept in year_archives; the old 'yearend' export is gone). The start button is
   disabled until clicked AND the server refuses /api/years/confirm unless yearend was downloaded in the last 2 days
   (app_settings 'yearend_download', years.js); step 2 = upload new girls list (any student format) →
   ALL weeks + meetings before the new start are DELETED (user decision Dec 2026, was "archived"; the `newyear` backup keeps them); returning girls matched by full name and updated; girls NOT in the file are DELETED
   (meetings.student_id is nullable ON DELETE SET NULL since migration 003; archived meetings keep the snapshot name);
   templates, rooms, Mechanchos, users kept; templates/history in the file are ignored. Backup reason `newyear` first.
   Must tick "I checked the list" when girls will be removed.
+- YEAR ARCHIVE (USER, Dec 2026): on confirm, BEFORE deleting, the ending year is saved as one Excel "Mechaneches All Data
+  <year>" (buildExport('archive'): About, Students, Mechanchos, Rooms, Template Slots, Meeting Tracker, Meetings - done, Notes)
+  in table year_archives (SQLite 009 / PG 008, included in backups). Then ALL notes are deleted too ("everything else from the
+  past year deleted"). Download: Data page / Settings → "Past school years" (/api/year-archives). Step 1 of the wizard now
+  downloads the same file (/api/export/archive, still required).
 - `transaction()` in db.js is nesting-safe (inner calls join the outer one).
 
 ## Excel import rules
@@ -149,6 +160,9 @@ START-APP-MAC.command    Mac double-click launcher
   day names alone in column A start a day; "WEEK n- …" rows skipped; slot rows = Period(A) Time(B) Teacher(E) Room(G)
   (column positions found from header if present). Goes into template **"Regular"** (name editable in preview).
 - App exports: sheets "Students", "Mechanchos" (Short Name…), "Rooms", "Template Slots" (Template, Day, Period, Time…).
+- Column finding is shared (`listColumns` in importer.js, USER Dec 2026 "make it flexible"): header row in the first 10 rows;
+  name = First+Last, or one column like "Last, First" / "Student Name" / any header with name/student/girl; class = any header
+  with "class"; Mechaneches = any header with "mechan" (not display/old). New semester adds unknown Mechanchos on Save.
 - **Simple student list (any sheet name):** header row with a full-name column (Name / Girl's Name / Student / Full Name…)
   + a Mechaneches column (any header starting "mechan", not "…display…") + Class. Unnamed sheets need all three, so
   Meeting Tracker / weekly-schedule sheets aren't mistaken for student lists. Full name split at the last space
@@ -211,6 +225,7 @@ Mechaneches on meeting rows).
 - Hang-up-sheet layout = `src/components/SheetGrid.jsx` (+ Templates.jsx WeekGrid): each day is a card; cards wrap
   (`auto-fill, minmax(Npx, 1fr)`) on narrow screens; print forces all days in one row, landscape. Rows never wrap;
   rooms shown short ("Room 2") with full name in the tooltip (`shortRoom`).
+- Downloads: `sendFile(res, buffer, name, type = XLSX)` in http.js makes the file name header-safe; XLSX / DOCX constants there.
 - `[hidden] { display: none !important }` is required (buttons are display:inline-flex; hidden submit buttons in forms).
 - Booking screen: each side scrolls inside its own sticky panel.
 - Girl pickers (Booking list, All students, Add a meeting, last-minute): each girl has an "All meetings" link that opens her
@@ -233,7 +248,10 @@ Mechaneches on meeting rows).
   DELETE, own password), excel (import + export), year, backups. Old pages (#/mechanchos, #/rooms, #/templates, #/import,
   #/export) still work but are hidden from the sidebar. Permanent DELETE endpoints for mechanchos/rooms/users (NOT students):
   links are set NULL; past meetings keep snapshot names. Can't delete yourself or the last active user.
-- Students page has "Add a student" and "Change classes" (end of semester; USER: the school MIXES classes every semester, so
+- Students page has "Add a student" and "New semester" (USER, Dec 2026: Change classes and/or Change Mechanchos, one window; Excel
+  Name + Class and/or Mechaneches column, Mechaneches matched by short/display name without title, unknown ones listed;
+  only students.class_name / mechaneches_id change — meetings keep their snapshot Mechaneches, so the tracker keeps the old one;
+  POST /api/students/classes takes {id, className?, mechanechesId?}). Was "Change classes" (end of semester; USER: the school MIXES classes every semester, so
   no whole-class renaming): upload Excel with Name + Class (header row in first 10 rows, any sheet; full name / "Last, First" /
   First+Last; matched by whole name; empty class cell = unchanged) → POST /api/students/classes/preview (saves nothing) fills
   the single-girls list (yellow = changes, editable) → Save → POST /api/students/classes {changes:[{id,className}]}. A class change (also the single edit form) updates
@@ -288,6 +306,20 @@ Mechaneches on meeting rows).
   others. Browser: src/live.js; useLoad() reloads quietly on a change (skips the tab that made it).
 - Tested (Dec 2026, Mumbai test project, made-up names): 51 GET screens + 4 Excel files and a 64-step write sequence
   identical between SQLite and Supabase; new school year, import, backup, restore, live updates between two servers.
+
+## Girls' pages, photos, logo, Data tab (Dec 2026)
+- Sidebar "Data" (src/pages/Data.jsx): Girls' pages print (#/print/girls?sort=name|mech&mech=, one girl per page, photo top-right,
+  Date | Synopsis | Follow-up table), Picture page upload (Word .docx only, server/docx.js reads pictures + nearby names,
+  matchGirl; preview lets the office fix the matches) / download, Girls list download (the file used at the new school year).
+- student_photos (SQLite 007 / PG 006) = one JPEG data URL per girl (shrunk in the browser); photo box on her record.
+  uploaded_files (SQLite 008 / PG 007) = the original uploads (server/files.js); NOT copied into backups (NOT_IN_BACKUP).
+  keepFile() with Supabase sends the file in the BACKGROUND on its OWN pg.Client (the pg-worker blocks the whole app while a
+  query runs, so an 18 MB upload there froze everything; 1 MB pieces via `data || ?` were also slow). Data page shows
+  "Saving…" (in-memory isSaving) and re-checks every 5 s; rows with LENGTH(data) < 4*ceil(size/3) are treated as missing. Photos are saved 30 per request
+  (one DELETE + one multi-row INSERT).
+- School logo: app_settings 'school_logo' (data URL), GET /api/logo (public). USER: the logo is fixed — NO change option in the
+  app (no PUT route). Shown top of the sidebar, login, and every printout. Not in the repo (public GitHub).
+- Dashboard "Print today" (Sun–Thu of this week): today's Mechaneches pages, today's passes, latest notice board (`from=dash`).
 
 ## Restart detection
 - `server/selfcheck.js`: if any file under server/ is newer than the running process, `/api/auth/status` returns

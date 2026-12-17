@@ -5,9 +5,11 @@ import { all, get, run, exec, transaction, backend, openSqlite, applySqliteMigra
 import { DB_FILE } from './paths.js';
 
 // In an order that respects the links between tables (a meeting needs its week, girl, etc. first).
-export const TABLES = ['users', 'sessions', 'mechanchos', 'rooms', 'students', 'availability_templates', 'template_slots',
-  'weeks', 'week_slots', 'school_years', 'meetings', 'week_publications', 'notes', 'app_settings'];
-const NO_ID = new Set(['sessions', 'app_settings']);
+export const TABLES = ['users', 'sessions', 'mechanchos', 'rooms', 'students', 'student_photos', 'availability_templates', 'template_slots',
+  'weeks', 'week_slots', 'school_years', 'meetings', 'week_publications', 'notes', 'app_settings', 'uploaded_files', 'year_archives'];
+const NO_ID = new Set(['sessions', 'app_settings', 'student_photos', 'uploaded_files']);
+// Not in the daily backups (they would make each of the 60 copies several MB bigger; the office has the originals).
+const NOT_IN_BACKUP = new Set(['uploaded_files']);
 
 const pgColumns = table => all(`SELECT column_name AS name FROM information_schema.columns
   WHERE table_schema = 'public' AND table_name = ? ORDER BY ordinal_position`, table).map(r => r.name);
@@ -55,7 +57,7 @@ export function copySupabaseToSqlite(target) {
     applySqliteMigrations(dst);
     dst.exec('PRAGMA foreign_keys = OFF');
     dst.exec('BEGIN');
-    for (const table of TABLES) {
+    for (const table of TABLES.filter(t => !NOT_IN_BACKUP.has(t))) {
       const dstCols = new Set(dst.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name));
       const rows = all(`SELECT * FROM ${table}`);
       dst.exec(`DELETE FROM ${table}`);

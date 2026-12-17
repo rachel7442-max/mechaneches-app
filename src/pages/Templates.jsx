@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import { api, DAYS, SCHOOL_DAYS, formatTime, shortTime, shortRoom } from '../api.js';
-import { useLoad, Modal, ErrorBox, Loading, useForm, useSaver, toast } from '../components/ui.jsx';
+import { useLoad, Modal, ErrorBox, Loading, useForm, usePeriodTime, useSaver, toast } from '../components/ui.jsx';
 
 /** Same rule as the server: "1:10" without AM/PM means 1:10 PM (hours 1-6 are afternoon). */
 function previewTime(s) {
@@ -78,7 +78,7 @@ export default function Templates() {
       )}
 
       {modal?.type === 'slot' && (
-        <SlotForm slot={modal.slot} templateId={currentId} mechanchos={mechData?.mechanchos || []} rooms={roomData?.rooms || []}
+        <SlotForm slot={modal.slot} slots={slots} templateId={currentId} mechanchos={mechData?.mechanchos || []} rooms={roomData?.rooms || []}
           onClose={() => setModal(null)} onSaved={() => { setModal(null); refresh(); }} />
       )}
       {modal?.type === 'newTemplate' && (
@@ -168,12 +168,13 @@ function WeekGrid({ template, slots, onEdit, onAdd, onCopyDay }) {
   );
 }
 
-function SlotForm({ slot, templateId, mechanchos, rooms, onClose, onSaved }) {
+function SlotForm({ slot, slots = [], templateId, mechanchos, rooms, onClose, onSaved }) {
   const isNew = !slot.id;
   const [form, set] = useForm({
     day: String(slot.day ?? 0), period: slot.period || '', time: shortTime(slot.time),
     mechanechesId: slot.mechanechesId ? String(slot.mechanechesId) : '', roomId: slot.roomId ? String(slot.roomId) : '',
   });
+  const pt = usePeriodTime(form, set, slots, { exceptId: slot.id });
   const { busy, error, save } = useSaver();
   const submit = async e => {
     e?.preventDefault();
@@ -199,14 +200,14 @@ function SlotForm({ slot, templateId, mechanchos, rooms, onClose, onSaved }) {
         <ErrorBox error={error} />
         <div className="row">
           <div className="field"><label>Day
-            <select value={form.day} onChange={set('day')}>{SCHOOL_DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select>
+            <select value={form.day} onChange={pt.day}>{SCHOOL_DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select>
           </label></div>
-          <div className="field"><label>Period<input value={form.period} onChange={set('period')} placeholder="e.g. 2" /></label></div>
-          <div className="field"><label>Time<input value={form.time} onChange={set('time')} placeholder="e.g. 10:05" required /></label>
-            <div className="hint">{form.time ? (preview ? `= ${preview}` : 'Not a valid time yet') : '1:10 means 1:10 PM'}</div></div>
+          <div className="field"><label>Period<input value={form.period} onChange={pt.period} placeholder="e.g. 2" /></label></div>
+          <div className="field"><label>Time<input value={form.time} onChange={pt.time} placeholder="e.g. 10:05" required /></label>
+            <div className="hint">{pt.auto ? `Usual time for period ${form.period}` : form.time ? (preview ? `= ${preview}` : 'Not a valid time yet') : '1:10 means 1:10 PM'}</div></div>
         </div>
         <div className="field"><label>Mechaneches
-          <select value={form.mechanechesId} onChange={set('mechanechesId')}>
+          <select value={form.mechanechesId} onChange={pt.mech}>
             <option value="">— Choose —</option>
             {mechanchos.filter(m => m.active || String(m.id) === form.mechanechesId).map(m => <option key={m.id} value={String(m.id)}>{m.displayName} ({m.shortName})</option>)}
           </select>

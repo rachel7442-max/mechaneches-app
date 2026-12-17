@@ -19,6 +19,7 @@ import weekRoutes from './routes/weeks.js';
 import yearRoutes from './routes/years.js';
 import noteRoutes from './routes/notes.js';
 import reportRoutes from './routes/reports.js';
+import photoRoutes from './routes/photos.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0'; // all network cards = reachable from office computers
@@ -64,6 +65,7 @@ weekRoutes(router);
 yearRoutes(router);
 noteRoutes(router);
 reportRoutes(router);
+photoRoutes(router);
 router.get('/api/events', () => {}); // live updates (handled above)
 
 const server = http.createServer(async (req, res) => {

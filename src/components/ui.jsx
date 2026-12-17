@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../api.js';
+import { api, guessTime } from '../api.js';
 import { onDataChange } from '../live.js';
 
 /** Load data from the server; reloads when the window regains focus so several staff see each other's changes. */
@@ -33,7 +33,7 @@ export function Modal({ title, onClose, children, footer, wide }) {
   }, []);
   return (
     <div className="modal-back" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`modal${wide ? ' wide' : ''}`} ref={ref} role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`modal${wide ? ' wide' : ''}${wide === 'xl' ? ' xl' : ''}`} ref={ref} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
           <button className="close-x" onClick={onClose} aria-label="Close"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
@@ -77,6 +77,24 @@ export function ToastHost() {
     return () => clearTimeout(t);
   }, []);
   return msg ? <div className="toast" role="status">{msg}</div> : null;
+}
+
+/** Period -> time for slot forms. The time follows the period until the user types her own time.
+ *  Returns change handlers for the period / day / Mechaneches / time fields, and `auto` (time was guessed). */
+export function usePeriodTime(form, set, slots, { exceptId, day } = {}) {
+  const [auto, setAuto] = useState(false);
+  const [original] = useState(form.time);
+  const apply = next => {
+    const t = guessTime(slots, { period: form.period, day: form.day ?? day, mechanechesId: form.mechanechesId, exceptId, ...next });
+    if (t) { set('time')(t); setAuto(true); }
+  };
+  return {
+    auto,
+    period: e => { const v = e.target.value; set('period')(v); if (auto || !form.time || form.time === original) apply({ period: v }); },
+    day: e => { const v = e.target.value; set('day')(v); if (auto) apply({ day: v }); },
+    mech: e => { const v = e.target.value; set('mechanechesId')(v); if (auto) apply({ mechanechesId: v }); },
+    time: e => { set('time')(e); setAuto(false); },
+  };
 }
 
 /** Form state helper: const [form, set] = useForm(initial); set('field')(event or value) */

@@ -4,7 +4,7 @@ import {
   api, withConfirm, matches, DAYS, SCHOOL_DAYS, formatTime, shortTime, addDays, dayOf, longDate, shortDate, sheetDayLabel, weekRange,
   PRIORITY, STATUS, RS_REASONS, WEEK_STATUS, shortRoom, sheetDayShort,
 } from '../api.js';
-import { useLoad, Modal, ErrorBox, Loading, useForm, useSaver, toast } from '../components/ui.jsx';
+import { useLoad, Modal, ErrorBox, Loading, useForm, usePeriodTime, useSaver, toast } from '../components/ui.jsx';
 import SheetGrid, { groupRows } from '../components/SheetGrid.jsx';
 import { PastMeetings } from './Students.jsx';
 import { RemindersBox } from '../components/Notes.jsx';
@@ -118,7 +118,7 @@ export default function Week({ id }) {
       )}
 
       {modal?.type === 'slot' && (
-        <WeekSlotForm week={week} slot={modal.slot} booked={data.meetings.find(m => m.slotId === modal.slot.id)}
+        <WeekSlotForm week={week} slot={modal.slot} slots={data.slots} booked={data.meetings.find(m => m.slotId === modal.slot.id)}
           mechanchos={mechData?.mechanchos || []} rooms={roomData?.rooms || []}
           onClose={() => setModal(null)} onSaved={res => { setModal(null); if (res) setData(res); reloadStudents(); }} />
       )}
@@ -230,13 +230,14 @@ function AvailabilityTab({ data, locked, onEdit, onAdd, onLoadDay, onDone }) {
   );
 }
 
-function WeekSlotForm({ week, slot, booked, mechanchos, rooms, onClose, onSaved, lastMinute = false }) {
+function WeekSlotForm({ week, slot, slots = [], booked, mechanchos, rooms, onClose, onSaved, lastMinute = false }) {
   const isNew = !slot.id;
   const [form, set] = useForm({
     day: String(slot.day ?? 0), period: slot.period || '', time: shortTime(slot.time),
     mechanechesId: slot.mechanechesId ? String(slot.mechanechesId) : '', roomId: slot.roomId ? String(slot.roomId) : '',
     applyToTemplate: false,
   });
+  const pt = usePeriodTime(form, set, slots, { exceptId: slot.id });
   const { busy, error, save } = useSaver();
   const body = () => ({ ...form, day: Number(form.day), mechanechesId: form.mechanechesId || null, roomId: form.roomId || null, lastMinute, applyToTemplate: lastMinute ? false : form.applyToTemplate });
 
@@ -279,14 +280,14 @@ function WeekSlotForm({ week, slot, booked, mechanchos, rooms, onClose, onSaved,
         {booked && <div className="ok-box">Booked: <strong>{booked.studentName}</strong>. If you change the time or Mechaneches, her booking moves with it.</div>}
         <div className="row">
           <div className="field"><label>Day
-            <select value={form.day} onChange={set('day')}>{SCHOOL_DAYS.map((d, i) => <option key={d} value={i}>{d} {shortDate(addDays(week.weekStart, i))}</option>)}</select>
+            <select value={form.day} onChange={pt.day}>{SCHOOL_DAYS.map((d, i) => <option key={d} value={i}>{d} {shortDate(addDays(week.weekStart, i))}</option>)}</select>
           </label></div>
-          <div className="field"><label>Period<input value={form.period} onChange={set('period')} /></label></div>
-          <div className="field"><label>Time<input value={form.time} onChange={set('time')} placeholder="e.g. 10:05" required /></label>
-            <div className="hint">1:10 means 1:10 PM</div></div>
+          <div className="field"><label>Period<input value={form.period} onChange={pt.period} placeholder="e.g. 2" /></label></div>
+          <div className="field"><label>Time<input value={form.time} onChange={pt.time} placeholder="e.g. 10:05" required /></label>
+            <div className="hint">{pt.auto ? `Usual time for period ${form.period}` : '1:10 means 1:10 PM'}</div></div>
         </div>
         <div className="field"><label>Mechaneches
-          <select value={form.mechanechesId} onChange={set('mechanechesId')}>
+          <select value={form.mechanechesId} onChange={pt.mech}>
             <option value="">— Choose —</option>
             {mechanchos.filter(m => m.active || String(m.id) === form.mechanechesId).map(m => <option key={m.id} value={String(m.id)}>{m.displayName} ({m.shortName})</option>)}
           </select></label></div>
@@ -639,7 +640,7 @@ export function ScheduleTab({ data, onMeeting, onChanged, showPublishLink = true
         />
       )}
       {lm && <LastMinuteForm meeting={lm} data={data} students={stData?.students || []} onClose={() => setLm(null)} onSaved={lmDone} />}
-      {newDay !== null && <AddMeetingForm week={week} day={newDay} mechanchos={mechData?.mechanchos || []} rooms={roomData?.rooms || []}
+      {newDay !== null && <AddMeetingForm week={week} day={newDay} slots={data.slots} mechanchos={mechData?.mechanchos || []} rooms={roomData?.rooms || []}
         students={stData?.students || []} onClose={() => setNewDay(null)} onSaved={() => { setNewDay(null); lmDone('Meeting added'); }} />}
       {timeEdit && <TimeForm edit={timeEdit} onClose={() => setTimeEdit(null)} onSaved={() => { setTimeEdit(null); lmDone('Time changed'); }} />}
       {addSlot && <AddGirlForm slot={addSlot} week={week} students={stData?.students || []} onClose={() => setAddSlot(null)} onSaved={lmDone} />}
@@ -966,9 +967,10 @@ function formatDateTimeLocal(s) {
 }
 
 /** Edit this week: add a meeting on a day - time, Mechaneches, room and girl in one window (creates the slot and books her). */
-function AddMeetingForm({ week, day, mechanechesId: m0, mechanchos, rooms, students, onClose, onSaved }) {
+function AddMeetingForm({ week, day, slots = [], mechanechesId: m0, mechanchos, rooms, students, onClose, onSaved }) {
   const active = mechanchos.filter(m => m.active);
-  const [form, set] = useForm({ time: '', mechanechesId: m0 ? String(m0) : '', roomId: '' });
+  const [form, set] = useForm({ period: '', time: '', mechanechesId: m0 ? String(m0) : '', roomId: '' });
+  const pt = usePeriodTime(form, set, slots, { day });
   const [studentId, setStudentId] = useState(null);
   const { busy, error, setError, save } = useSaver();
   const submit = async () => {
@@ -976,7 +978,7 @@ function AddMeetingForm({ week, day, mechanechesId: m0, mechanchos, rooms, stude
     if (!form.mechanechesId) { setError('Please choose the Mechaneches.'); return; }
     if (!studentId) { setError('Please choose the girl.'); return; }
     const res = await save(() => withConfirm(force => api.post(`/api/weeks/${week.id}/slots`, {
-      day, time: form.time, mechanechesId: Number(form.mechanechesId), roomId: form.roomId ? Number(form.roomId) : null,
+      day, period: form.period, time: form.time, mechanechesId: Number(form.mechanechesId), roomId: form.roomId ? Number(form.roomId) : null,
       studentId, lastMinute: true, force,
     }), 'Book anyway?'));
     if (res) onSaved();
@@ -987,9 +989,11 @@ function AddMeetingForm({ week, day, mechanechesId: m0, mechanchos, rooms, stude
       <ErrorBox error={error} />
       <RemindersBox title="Notes for this day" defaults={{ date: addDays(week.weekStart, day) }} filter={n => n.date === addDays(week.weekStart, day)} />
       <div className="row">
-        <div className="field" style={{ maxWidth: 140 }}><label>Time<input value={form.time} onChange={set('time')} placeholder="10:05" /></label></div>
+        <div className="field" style={{ maxWidth: 90 }}><label>Period<input value={form.period} onChange={pt.period} placeholder="2" /></label></div>
+        <div className="field" style={{ maxWidth: 140 }}><label>Time<input value={form.time} onChange={pt.time} placeholder="10:05" /></label>
+          {pt.auto && <div className="hint">Usual time for period {form.period}</div>}</div>
         <div className="field"><label>Mechaneches
-          <select value={form.mechanechesId} onChange={set('mechanechesId')}>
+          <select value={form.mechanechesId} onChange={pt.mech}>
             <option value="">— Choose —</option>
             {active.map(m => <option key={m.id} value={String(m.id)}>{m.displayName}</option>)}
           </select></label></div>

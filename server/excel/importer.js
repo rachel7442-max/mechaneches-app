@@ -44,21 +44,38 @@ const FULL_NAME_KEYS = ['name', 'fullname', 'names', 'student', 'students', 'stu
   'girl', 'girls', 'girlname', 'girlsname'];
 
 /**
- * Find a student list's header row (first 5 rows).
+ * Which columns of a header row hold the name, class and Mechaneches. Flexible (USER, Dec 2026): "Last, First",
+ * "Student Name", "First Name"/"Last Name", "AM Class", "Mechanechet"... c = { headerKey: column }.
+ */
+function listColumns(c) {
+  const keys = Object.keys(c);
+  const find = test => { const k = keys.find(test); return k ? c[k] : null; };
+  let cFirst = col(c, 'first', 'firstname', 'firstnames', 'givenname', 'name1');
+  let cLast = col(c, 'last', 'lastname', 'surname', 'familyname', 'lastnames');
+  // One column holding the whole name: "Last, First", "First Last", "Name", "Student"...
+  let cFull = col(c, ...FULL_NAME_KEYS)
+    ?? find(k => (k.includes('last') && k.includes('first')) || (k.includes('family') && k.includes('first')))
+    ?? find(k => /(name|student|girl)/.test(k) && !/(mechan|teacher|display|class|room|user|file|sheet)/.test(k)
+      && !['firstname', 'lastname', 'familyname'].includes(k));
+  if (cFirst && cLast) cFull = null;   // separate First + Last columns win
+  else { cFirst = null; cLast = null; }
+  const cClass = col(c, 'newclass', 'class', 'amclass', 'classname', 'classes') ?? find(k => k.includes('class') && !k.includes('old'));
+  const cMech = col(c, 'newmechaneches', 'mechaneches', 'mechanechesshortname')
+    ?? find(k => k.includes('mechan') && !k.includes('display') && !k.includes('old'));
+  return { cFirst, cLast, cFull, cClass, cMech };
+}
+
+/**
+ * Find a student list's header row (first 10 rows).
  * namedSheet = sheet is "DATA TAB"/"Students": First + Last columns are enough.
  * Any other sheet must have a name column (full name, or First + Last) AND a Class AND a Mechaneches column,
  * so that other sheets (Meeting Tracker, weekly schedules...) are not mistaken for student lists.
  */
 function findStudentHeader(ws, namedSheet) {
-  for (let r = 1; r <= Math.min(5, ws.rowCount); r++) {
+  for (let r = 1; r <= Math.min(10, ws.rowCount); r++) {
     const c = {};
     ws.getRow(r).eachCell((cell, i) => { const k = headerKey(cell.value); if (k && !(k in c)) c[k] = i; });
-    const cFirst = col(c, 'first', 'firstname'), cLast = col(c, 'last', 'lastname', 'surname', 'familyname');
-    const cFull = cFirst && cLast ? null : col(c, ...FULL_NAME_KEYS);
-    const cClass = col(c, 'class', 'amclass', 'classname', 'classes');
-    // "Mechaneches", "Mechanechet", "Mechaneches Name"... (but not the export's "Mechaneches Display Name")
-    let cMech = col(c, 'mechaneches', 'mechanechesshortname');
-    if (!cMech) { const k = Object.keys(c).find(k => k.startsWith('mechan') && !k.includes('display')); cMech = k ? c[k] : null; }
+    const { cFirst, cLast, cFull, cClass, cMech } = listColumns(c);
     const cInfo = col(c, 'additionalinfo', 'additionalinformation'), cActive = col(c, 'active');
     const hasNames = (cFirst && cLast) || cFull;
     if ((namedSheet && cFirst && cLast) || (hasNames && cClass && cMech)) {
@@ -150,21 +167,20 @@ export async function parseClassList(buffer) {
     for (let r = 1; r <= Math.min(10, ws.rowCount); r++) {
       const c = {};
       ws.getRow(r).eachCell((cell, i) => { const k = headerKey(cell.value); if (k && !(k in c)) c[k] = i; });
-      const cFirst = col(c, 'first', 'firstname'), cLast = col(c, 'last', 'lastname', 'surname', 'familyname');
-      const cFull = cFirst && cLast ? null : col(c, ...FULL_NAME_KEYS);
-      const cClass = col(c, 'newclass', 'class', 'amclass', 'classname', 'classes');
-      if (!cClass || !((cFirst && cLast) || cFull)) continue;
+      const { cFirst, cLast, cFull, cClass, cMech } = listColumns(c);
+      if (!(cClass || cMech) || !((cFirst && cLast) || cFull)) continue;
       const rows = [];
       for (let i = r + 1; i <= ws.rowCount; i++) {
         const row = ws.getRow(i);
         const [first, last] = cFull ? splitFullName(text(row.getCell(cFull).value)) : [text(row.getCell(cFirst).value), text(row.getCell(cLast).value)];
         if (!first && !last) continue;
-        rows.push({ key: fullKey(first, last), name: clean(`${first} ${last}`), className: text(row.getCell(cClass).value) });
+        rows.push({ key: fullKey(first, last), name: clean(`${first} ${last}`),
+          className: cClass ? text(row.getCell(cClass).value) : '', mech: cMech ? text(row.getCell(cMech).value) : '' });
       }
       if (rows.length) return rows;
     }
   }
-  throw bad('No list found. The file needs a title row with "Name" and "Class".');
+  throw bad('No list found. The file needs a title row with "Name" and "Class" and/or "Mechaneches".');
 }
 
 export async function parseWorkbook(buffer) {
