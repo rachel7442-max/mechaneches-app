@@ -30,6 +30,10 @@ export function keepFile(kind, name, buffer, user) {
       await c.query('DELETE FROM uploaded_files WHERE kind = $1', [kind]);
       await c.query(INSERT + '($1, $2, $3, $4, $5)', args);
       await c.query('COMMIT');
+      savingNow.delete(kind);
+      // Let the space of the replaced file be used again (otherwise every upload of the ~18 MB picture page
+      // adds to the 500 MB of the free plan). Plain VACUUM doesn't lock the table, so the app keeps working.
+      await c.query('VACUUM uploaded_files').catch(e => console.error(`Tidying after the upload failed: ${e.message}`));
     } catch (e) {
       console.error(`Could not keep the uploaded ${FILE_KINDS[kind]}: ${e.message}`);
       try { await c.query('ROLLBACK'); } catch { /* connection gone */ }

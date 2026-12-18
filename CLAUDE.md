@@ -113,7 +113,8 @@ START-APP-MAC.command    Mac double-click launcher
   Mechaneches ≠ student's assigned (→ recorded as is_request "Requested by X", also shown on her own Mechaneches's list);
   same room + day + time already booked. Hard blocks: slot already booked, slot removed, inactive student, non-draft week.
 - Priority (per week being scheduled): last completed = max(actual_date|meeting_date) of completed meetings before week end;
-  weeksSince = whole weeks between the Sunday of that date and this week's Sunday. High = never met / ≥4 weeks /
+  weeksSince = SCHOOL weeks from the Sunday of that date to this week (USER, Dec 2026: a week with no completed/scheduled
+  meeting at all = vacation, not counted; this week always counts). High = never met / ≥4 weeks /
   latest meeting before this week was RS(A) with no completed meeting after it. Approaching = 3 weeks. Low = ≤2.
   Sort: needs-RS first, then high/approaching/low, never-met first, most weeks first, last name.
 - Imported meetings have no slot; when the week is prepared they're attached to the slot with the same day+time+Mechaneches
@@ -290,6 +291,8 @@ Mechaneches on meeting rows).
   PG side has helper functions: collation `nocase` (case-insensitive, like COLLATE NOCASE), `sum(boolean)`, `json_array_length(text)`, `mech_now()`.
 - Certificate: `server/supabase-ca.crt` (Supabase Root 2021 CA, public, valid to 2031; `pgSsl()` in db.js) — both connections
   (worker + live.js listener) verify the server. Missing file = encrypted but unverified. Tested: wrong CA is refused.
+  After its end date (2031-04-26) pgSsl() connects unverified instead of going offline; the Dashboard warns 6 months
+  before (certEnding). To renew: Supabase → Database settings → SSL → download, replace the file, push, update every computer.
 - Every table has Row Level Security ON with no policies (Supabase's public API can't read anything); the app connects as the
   owner. Only `keep_awake` (one date) is readable by the public key, for the outside keep-awake ping.
 - Free plan pauses after ~7 days without activity: the app updates `keep_awake` hourly while any computer runs it; for long
@@ -313,6 +316,8 @@ Mechaneches on meeting rows).
   matchGirl; preview lets the office fix the matches) / download, Girls list download (the file used at the new school year).
 - student_photos (SQLite 007 / PG 006) = one JPEG data URL per girl (shrunk in the browser); photo box on her record.
   uploaded_files (SQLite 008 / PG 007) = the original uploads (server/files.js); NOT copied into backups (NOT_IN_BACKUP).
+  Each upload REPLACES the file of that kind, then runs a plain VACUUM (Dec 2026: failed chunked uploads had left 271 MB of
+  dead space = half the 500 MB free plan; cleaned with VACUUM FULL, db now ~40 MB).
   keepFile() with Supabase sends the file in the BACKGROUND on its OWN pg.Client (the pg-worker blocks the whole app while a
   query runs, so an 18 MB upload there froze everything; 1 MB pieces via `data || ?` were also slow). Data page shows
   "Saving…" (in-memory isSaving) and re-checks every 5 s; rows with LENGTH(data) < 4*ceil(size/3) are treated as missing. Photos are saved 30 per request

@@ -1,7 +1,7 @@
 // Import / export, backups, dashboard.
 import crypto from 'node:crypto';
 import os from 'node:os';
-import { get, backend } from '../db.js';
+import { get, backend, caEndDate } from '../db.js';
 import { markYearEndDownloaded, listYears } from '../years.js';
 import { keepFile } from '../files.js';
 import { bad, HttpError, readBody, sendFile } from '../http.js';
@@ -45,6 +45,13 @@ function keepAwakeLate() {
   } catch { return null; }
 }
 
+/** Supabase: the certificate file ends within 6 months (or already ended) -> its end date, else null. */
+function certEnding() {
+  if (backend !== 'supabase') return null;
+  const end = caEndDate();
+  return end && end <= addDays(today(), 183) ? end : null;
+}
+
 export default function register(r) {
   r.get('/api/dashboard', () => ({
     // all the counts in one question to the database
@@ -58,6 +65,7 @@ export default function register(r) {
       (SELECT COUNT(*) FROM template_slots) AS "templateSlots"`),
     lastBackup: listBackups()[0] || null,
     keepAwakeLate: keepAwakeLate(),
+    certEnding: certEnding(),
     ...weekInfo(),
   }));
 

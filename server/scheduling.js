@@ -2,7 +2,7 @@
 import { all, get, run } from './db.js';
 import { bad, notFound, HttpError } from './http.js';
 import { DAYS, formatTime } from './util.js';
-import { addDays, sundayOf, daysBetween, dayOfWeek } from './dates.js';
+import { addDays, sundayOf, dayOfWeek } from './dates.js';
 import { currentYearStart } from './years.js';
 
 export const STATUS_LABEL = { scheduled: 'Scheduled', completed: 'Completed', rs: 'RS', rsa: 'RSA' };
@@ -144,6 +144,7 @@ export function weekSummariesFrom(start) {
 /**
  * For every active student: last completed meeting, weeks since, priority, and this week's / future bookings.
  * High: never met, 4+ weeks, or an RS that still needs rescheduling. Approaching: 3 weeks. Lower: met recently.
+ * Weeks = school weeks: a week in which no meeting took place (vacation) is skipped.
  */
 export function studentPriorities(week) {
   const weekStart = week.week_start, weekEnd = addDays(weekStart, 7);
@@ -169,9 +170,23 @@ export function studentPriorities(week) {
     thisWeek.get(r.sid).push({ id: r.id, status: r.status, day: dayOfWeek(r.date), time: r.time, mech: r.mech, slotId: r.slotId });
   }
 
+  // Weeks in which meetings took place (not only RS). A week without any (vacation) isn't counted in "weeks since".
+  const heldWeeks = new Set(all(`SELECT DISTINCT meeting_date AS d FROM meetings WHERE meeting_date >= ? AND meeting_date < ?
+    AND status IN ('completed', 'scheduled')`, ys, weekStart).map(r => sundayOf(r.d)));
+  const schoolWeeks = new Map(); // Sunday of her last meeting -> school weeks from then until this week
+  const weeksSinceMet = from => {
+    if (from >= weekStart) return 0;
+    if (!schoolWeeks.has(from)) {
+      let n = 1; // this week always counts
+      for (let w = addDays(from, 7); w < weekStart; w = addDays(w, 7)) if (heldWeeks.has(w)) n++;
+      schoolWeeks.set(from, n);
+    }
+    return schoolWeeks.get(from);
+  };
+
   return students.map(({ lastCompleted, lbStatus, lbDate, lbReason, nextBooking, ...s }) => {
     const last = lastCompleted || null;
-    const weeksSince = last ? Math.max(0, Math.floor(daysBetween(sundayOf(last), weekStart) / 7)) : null;
+    const weeksSince = last ? weeksSinceMet(sundayOf(last)) : null;
     const lb = lbStatus ? { status: lbStatus, d: lbDate, reason: lbReason } : null;
     const needsReschedule = !!lb && (lb.status === 'rs' || lb.status === 'rsa') && (!last || last < lb.d);
     const unmarkedLastWeek = !!lb && lb.status === 'scheduled' && lb.d >= addDays(weekStart, -7);

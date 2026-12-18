@@ -6,6 +6,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { Worker, MessageChannel, receiveMessageOnPort } from 'node:worker_threads';
 import fs from 'node:fs';
+import { X509Certificate } from 'node:crypto';
 import path from 'node:path';
 import { DB_FILE, DATA_DIR, MIGRATIONS_DIR, MIGRATIONS_PG_DIR } from './paths.js';
 import { toPg } from './pg-translate.js';
@@ -16,7 +17,18 @@ export const SUPABASE_FILE = path.join(DATA_DIR, 'supabase.txt');
 // talks to the real Supabase. Without the file the connection is still encrypted but not checked.
 const CA_FILE = new URL('./supabase-ca.crt', import.meta.url);
 export function pgSsl() {
-  try { return { ca: fs.readFileSync(CA_FILE, 'utf8'), rejectUnauthorized: true }; } catch { return { rejectUnauthorized: false }; }
+  try {
+    const ca = fs.readFileSync(CA_FILE, 'utf8');
+    // After the certificate's end date it would refuse every connection (the whole app offline), so from then on
+    // connect encrypted but unchecked until a new file is put in. The Dashboard warns months before (caEndDate).
+    if (Date.parse(new X509Certificate(ca).validTo) < Date.now()) return { rejectUnauthorized: false };
+    return { ca, rejectUnauthorized: true };
+  } catch { return { rejectUnauthorized: false }; }
+}
+
+/** End date (YYYY-MM-DD) of the Supabase certificate file, or '' if there is none. */
+export function caEndDate() {
+  try { return new Date(new X509Certificate(fs.readFileSync(CA_FILE)).validTo).toISOString().slice(0, 10); } catch { return ''; }
 }
 
 /** The Supabase address, or '' when the app should use the file on this computer. */
