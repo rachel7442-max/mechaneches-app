@@ -5,7 +5,6 @@ import Icon from '../components/Icon.jsx';
 import { formatDateTime } from '../api.js';
 import { useLoad, ErrorBox, Loading } from '../components/ui.jsx';
 import { PhotosForm } from '../components/Photos.jsx';
-import { PastYearsCard } from './SchoolYear.jsx';
 
 const kb = n => n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 
@@ -58,7 +57,6 @@ export default function Data() {
         </div>
 
       </div>
-      <div style={{ marginTop: 20 }}><PastYearsCard /></div>
       {photosOpen && <PhotosForm onClose={() => setPhotosOpen(false)} onSaved={() => { setPhotosOpen(false); reload(); }} />}
     </>
   );

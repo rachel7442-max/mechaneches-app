@@ -72,8 +72,8 @@ START-APP-MAC.command    Mac double-click launcher
   Hint "Usual time for period N".
 - Days: `day_of_week` 0=Sunday … 4=Thursday. USER (Dec 2026): NO meetings on Friday — `SCHOOL_DAYS` (src/api.js) for every
   day list/grid/choice, server accepts 0..4 only, week labels end Thursday. `DAYS` (still 6 names) is only for naming dates.
-  The schedule (Dashboard + week Schedule tab) AND the printed notice board always show Sun–Thu; empty days say
-  "No meetings today". Mechaneches pages print with 10mm @page margin + 8mm padding (Safari ignores @page margins).
+  The schedule (Dashboard + week Schedule tab) AND the printed notice board always show Sun–Wed; empty days say
+  "No meetings today". THURSDAY only when it has meetings (USER, Dec 2026; always shown in "Edit this week" mode). Mechaneches pages print with 10mm @page margin + 8mm padding (Safari ignores @page margins).
 - Mechaneches: `short_name` (e.g. "Levy", unique, used in DATA TAB) + `display_name` ("Mrs. Levy", for printouts).
   Linking "Mrs. Levy" → "Levy" strips titles: Mrs, Mr, Ms, Miss, Rebbetzin, Rabbi, Morah, Moreh, Dr.
 - STUDENTS have no active/inactive any more (USER, Dec 2026: a girl who leaves is deleted; the `active` column stays, always 1;
@@ -136,7 +136,7 @@ START-APP-MAC.command    Mac double-click launcher
 - YEAR ARCHIVE (USER, Dec 2026): on confirm, BEFORE deleting, the ending year is saved as one Excel "Mechaneches All Data
   <year>" (buildExport('archive'): About, Students, Mechanchos, Rooms, Template Slots, Meeting Tracker, Meetings - done, Notes)
   in table year_archives (SQLite 009 / PG 008, included in backups). Then ALL notes are deleted too ("everything else from the
-  past year deleted"). Download: Data page / Settings → "Past school years" (/api/year-archives). Step 1 of the wizard now
+  past year deleted"). Download: Settings → School year → "Past school years" (NOT on the Data page, USER) (/api/year-archives). Step 1 of the wizard now
   downloads the same file (/api/export/archive, still required).
 - `transaction()` in db.js is nesting-safe (inner calls join the outer one).
 
@@ -241,8 +241,9 @@ Mechaneches on meeting rows).
   Tested at ~1250px window width (user's browser is narrower than 1440). `SHOT_W=1250` for scripts/screenshots.mjs.
 - Day grids are COMPACT and always one row (all days side by side, `repeat(n, minmax(0,1fr))`, small text, names may wrap) —
   the user wants the whole week on one line like the Excel hang-up sheet. Schedule status column is a tiny mark (✓ / RS / •).
-- Dashboard = only THIS week: summary numbers + the week schedule (click to mark Completed/RS) + "Edit this week"
-  (opens `#/weeks/ID?tab=booking|schedule`) + next week button. Week page reads `?tab=`.
+- Dashboard = only THIS week: the week schedule (click to mark Completed/RS) + "Edit this week"
+  (opens `#/weeks/ID?tab=booking|schedule`) + "Next week" only if it is prepared (USER: no "Prepare next week" button).
+  Under the grid: "‹ Last week" | N meetings | "Next week ›" (open that week's Schedule tab; shown only if that week exists). No "past meetings not marked" banner (USER, Dec 2026). Week page reads `?tab=`.
 - Sidebar (user request) = daily work only: Dashboard, Weekly Scheduling, Notes, Students, Reports, Settings. The sidebar "Print"
   page (#/publish) is hidden (user, Dec 2026): each week row in Weekly Scheduling has a Print button → #/weeks/ID?tab=publish. ALL SETUP is in
   Settings tabs (`#/settings/<tab>`): students (add/edit), mechanchos, rooms, template, staff (add, reset,
@@ -257,7 +258,7 @@ Mechaneches on meeting rows).
   First+Last; matched by whole name; empty class cell = unchanged) → POST /api/students/classes/preview (saves nothing) fills
   the single-girls list (yellow = changes, editable) → Save → POST /api/students/classes {changes:[{id,className}]}. A class change (also the single edit form) updates
   class_name on her not-yet-happened scheduled meetings (date >= today); past meetings keep the old class.
-- Students page = like the Master Grid's Meeting Tracker (USER, Dec 2026): Name | Class | Mechaneches (own colour) | all her
+- Students page = like the Master Grid's Meeting Tracker (USER, Dec 2026): Name ("Last, First"; count of girls UNDER the table) | Class | Mechaneches (own colour) | all her
   meeting dates this school year across the row, oldest first (GET /api/students/tracker, one query): YELLOW = happened,
   red "RS" (reason in tooltip), grey "?" = past but not marked, dashed blue = booked (future). No Mechaneches colours (user).
   Narrow fixed Name/Class/Mechaneches columns so ~8 dates fit on one line. Click a row = edit her. Sort/filter kept.
@@ -273,12 +274,13 @@ Mechaneches on meeting rows).
 - Print pages: `#/print/<weekId>/<board|passes|mechanchos>?options` — rendered WITHOUT the sidebar (App.jsx), own
   `@page` via an injected <style> (A4 default, Letter option saved in localStorage). Preview on screen, then browser Print /
   Save as PDF. Options: board `changes=1` (yellow NEW/CHANGED, crossed CANCELLED) `status=1`; passes `days=0,1` `only=changed`
-  `per` (default 10; the 8/10 choice was removed from the screen at the user's request) `sort=class|time`; mechanchos `mech=<id>` `status=1`.
+  `per` (default 10; the 8/10 choice was removed from the screen at the user's request) `sort=class|time`; mechanchos `mech=<id>` `days=0,1` (day ticks on the Print tab like passes; USER removed "Show Completed / RS" from this card).
+  Board paper A4 / B4 / Letter (own localStorage key 'paper-board'; B4 only for the board).
 - Passes copy the Word mail-merge (A4, 2 columns, dotted cut lines): "Date: Nov. 15" + class (bold, right), "Dear <name
   underlined>," … text in a formal serif (Georgia/Cambria/Palatino…, USER Dec 2026); only the girl's NAME stays handwritten ("Ink Free" /
   Segoe Print / Bradley Hand…, `.pass-name`); nothing downloaded. Always 10 per page
   (= the Word file; user removed the 8-per-page option). Each pass auto-shrinks its text if it would overflow.
-- Mechaneches schedule: one page each — per day Time | Student | Class | Room | Met (tick box) | Comments, "Requested"
+- Mechaneches schedule: one page per Mechaneches PER DAY (USER, Dec 2026; sorted by day, then name) — Time | Student | Class | Room | Met (tick box) | Comments, "Requested"
   note, 6 ruled lines for comments/requests. Verified with real PDFs (Chrome printToPDF): page counts and sizes correct.
 
 ## Supabase (stage "online data", Dec 2026)
@@ -322,8 +324,11 @@ Mechaneches on meeting rows).
   query runs, so an 18 MB upload there froze everything; 1 MB pieces via `data || ?` were also slow). Data page shows
   "Saving…" (in-memory isSaving) and re-checks every 5 s; rows with LENGTH(data) < 4*ceil(size/3) are treated as missing. Photos are saved 30 per request
   (one DELETE + one multi-row INSERT).
-- School logo: app_settings 'school_logo' (data URL), GET /api/logo (public). USER: the logo is fixed — NO change option in the
-  app (no PUT route). Shown top of the sidebar, login, and every printout. Not in the repo (public GitHub).
+- School logo: app_settings 'school_logo' (colour, login page), 'school_logo_print' (black and white, EVERY printout) and
+  'school_logo_light' (white on transparent, sidebar) — data URLs; GET /api/logo?kind=print|light (public, falls back to the
+  colour one). USER: the logos are fixed — NO change option in the app (no PUT route). Not in the repo (public GitHub).
+  USER (Dec 2026): the sidebar shows only the white logo (the "Mechaneches / Meeting Scheduling" brand block was removed);
+  Dashboard: "Edit this week" sits right of the schedule's title (ScheduleTab editInTitle -> SheetGrid titleAction).
 - Dashboard "Print today" (Sun–Thu of this week): today's Mechaneches pages, today's passes, latest notice board (`from=dash`).
 
 ## Restart detection

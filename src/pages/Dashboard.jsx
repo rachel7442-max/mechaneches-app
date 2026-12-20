@@ -27,9 +27,7 @@ export default function Dashboard() {
         <div className="week-status">
           {ready && <span className={`badge big ${WEEK_STATUS[w.status].cls}`}>{WEEK_STATUS[w.status].label}</span>}
           {ready && today !== null && <button onClick={() => setPrinting(true)}><Icon name="print" size={18} /> Print today</button>}
-          {next
-            ? <a className="btn" href={`#/weeks/${next.id}`}>Next week <Icon name="chevronRight" size={18} /></a>
-            : <a className="btn" href="#/weeks">Prepare next week <Icon name="chevronRight" size={18} /></a>}
+          {next && <a className="btn" href={`#/weeks/${next.id}`}>Next week <Icon name="chevronRight" size={18} /></a>}
         </div>
       </div>
 
@@ -68,7 +66,9 @@ function ThisWeek({ weekId, summary }) {
   const s = data.week;
   return (
     <>
-      <ScheduleTab data={data} onMeeting={setMeeting} onChanged={reload} showPublishLink={false} showFilters={false} />
+      <ScheduleTab data={data} onMeeting={setMeeting} onChanged={reload} showPublishLink={false} showFilters={false} editInTitle
+        footLeft={data.prevWeek && <a className="btn" href={`#/weeks/${data.prevWeek.id}?tab=schedule`}><Icon name="chevronLeft" size={18} /> Last week</a>}
+        footRight={data.nextWeekId && <a className="btn" href={`#/weeks/${data.nextWeekId}?tab=schedule`}>Next week <Icon name="chevronRight" size={18} /></a>} />
       {meeting && <StatusForm meeting={meeting} onClose={() => setMeeting(null)} onSaved={() => { setMeeting(null); reload(); }} />}
     </>
   );

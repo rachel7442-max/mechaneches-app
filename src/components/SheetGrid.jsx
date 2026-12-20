@@ -7,10 +7,10 @@ import React from 'react';
  * days: [{ key, label, actions?, footer?, rows: [{ key, cells: [..], className?, onClick?, title?, groupStart? }] }]
  * columns: ['Time', 'Student', 'Teacher'] ; colClasses: optional class per column (e.g. 'no-print')
  */
-export default function SheetGrid({ title, subtitle, columns, colClasses = [], days, minDayWidth = 300, note, emptyText = 'Nothing on this day' }) {
+export default function SheetGrid({ title, titleAction, subtitle, columns, colClasses = [], days, minDayWidth = 300, note, emptyText = 'Nothing on this day' }) {
   return (
     <div className="sched-sheet">
-      {title && <div className="sched-title">{title}</div>}
+      {title && <div className="sched-title">{title}{titleAction && <span className="sched-title-action no-print">{titleAction}</span>}</div>}
       {subtitle && <div className="sched-subtitle">{subtitle}</div>}
       <div className="sched-scroll">
         <div className="sched-grid" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))`, minWidth: days.length * 140 }}>

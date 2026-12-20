@@ -58,7 +58,7 @@ function NewYearWizard({ onClose }) {
           <li><span className="num">{r.studentsAdded}</span> new girls added, <span className="num">{r.studentsUpdated}</span> returning girls updated</li>
           <li><span className="num">{r.studentsDeleted}</span> girls who are not on the new list were removed</li>
           <li><span className="num">{r.meetingsDeleted}</span> meetings and <span className="num">{r.notesDeleted}</span> notes from last year deleted</li>
-          <li>Last year is saved as <strong>Mechaneches All Data {r.archived}</strong>: Data page → Past school years</li>
+          <li>Last year is saved as <strong>Mechaneches All Data {r.archived}</strong>: Settings → School year → Past school years</li>
           <li>Weekly templates, rooms, Mechanchos and office accounts were kept</li>
         </ul>
       </Modal>
@@ -118,7 +118,7 @@ function NewYearWizard({ onClose }) {
             {p.archive.meetings > 0 && <> ({range(p.archive.f, p.archive.l)})</>}
             {' '}and all notes
             {!downloaded && <div className="small-text" style={{ color: 'var(--danger, #b42318)' }}>Download this year's data first (step 1).</div>}
-            <div className="muted small-text">Saved first as "Mechaneches All Data {info.years[0]?.name}" (Data page → Past school years).</div></li>
+            <div className="muted small-text">Saved first as "Mechaneches All Data {info.years[0]?.name}" (Settings → School year → Past school years).</div></li>
           <li><Icon name="plus" size={18} /> <strong>Add</strong> <span className="num">{st.add.length}</span> new girls
             {st.add.length > 0 && <details><summary>Show</summary><ul>{st.add.map((s, i) => <li key={i}>{s.first} {s.last} – {s.className || 'no class'} – {s.mech || 'no Mechaneches'}</li>)}</ul></details>}</li>
           <li><Icon name="students" size={18} /> <strong>Keep</strong> <span className="num">{st.update.length + st.unchanged}</span> returning girls (matched by name)
@@ -147,7 +147,7 @@ function NewYearWizard({ onClose }) {
   );
 }
 
-/** Finished school years: the "All Data" Excel saved when the next year started (Data page + Settings). */
+/** Finished school years: the "All Data" Excel saved when the next year started (Settings → School year). */
 export function PastYearsCard() {
   const { data, error } = useLoad('/api/year-archives');
   return (

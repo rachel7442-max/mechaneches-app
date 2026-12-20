@@ -27,12 +27,14 @@ function savePhoto(studentId, photo) {
   run('INSERT INTO student_photos (student_id, photo) VALUES (?, ?)', studentId, photo);
 }
 
-const LOGO_KEY = 'school_logo';
+// '' = colour (login page), print = black and white (printouts), light = white on transparent (sidebar)
+const LOGO_KEYS = { '': 'school_logo', print: 'school_logo_print', light: 'school_logo_light' };
 
 export default function register(r) {
   // The school logo (app + every printout). Kept with the data (not in the program files: the GitHub page is public).
-  r.get('/api/logo', ({ res }) => {
-    const v = get('SELECT value FROM app_settings WHERE key = ?', LOGO_KEY)?.value;
+  r.get('/api/logo', ({ res, query }) => {
+    const key = LOGO_KEYS[query.get('kind') || ''] || LOGO_KEYS[''];
+    const v = get(`SELECT value FROM app_settings WHERE key IN (?, 'school_logo') ORDER BY key = 'school_logo', key LIMIT 1`, key)?.value;
     const m = /^data:(image\/(?:png|jpeg));base64,(.+)$/.exec(v || '');
     if (!m) throw notFound('No logo.');
     const buf = Buffer.from(m[2], 'base64');

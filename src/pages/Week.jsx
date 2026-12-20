@@ -55,7 +55,6 @@ export default function Week({ id }) {
     <>
       <div className="no-print" style={{ marginBottom: 8, display: 'flex', gap: 16, flexWrap: 'wrap' }}>
         <a href="#/weeks">← All weeks</a>
-        {data.prevWeek && <a href={`#/weeks/${data.prevWeek.id}`}>‹ Previous week</a>}
         {data.nextWeekId && <a href={`#/weeks/${data.nextWeekId}`}>Next week ›</a>}
       </div>
       <div className="page-head">
@@ -146,7 +145,6 @@ function Glance({ data, students, onTab }) {
         <div className="warn-box glance-box">
           <strong>Reschedule:</strong>{' '}
           {carry.map((s, i) => <span key={s.id}>{i > 0 && ', '}{s.firstName} {s.lastName}</span>)}
-          {' '}<button className="link" onClick={() => onTab('booking')}>Book</button>
         </div>
       )}
       {prevWeek?.unmarked > 0 && (
@@ -558,7 +556,7 @@ function OtherStudentPicker({ students, mech, onClose, onPick }) {
 
 // ---------- 3. Schedule & status (sections 5E, 6B) ----------
 
-export function ScheduleTab({ data, onMeeting, onChanged, showPublishLink = true, showFilters = true }) {
+export function ScheduleTab({ data, onMeeting, onChanged, showPublishLink = true, showFilters = true, editInTitle = false, footLeft = null, footRight = null }) {
   const { week, slots, meetings } = data;
   const [mechFilter, setMechFilter] = useState('');
   const [roomFilter, setRoomFilter] = useState('');
@@ -589,13 +587,18 @@ export function ScheduleTab({ data, onMeeting, onChanged, showPublishLink = true
   ].filter(x => (!mechFilter || x.mech === mechFilter) && (!roomFilter || x.room === roomFilter));
 
   // In edit mode show every day Sunday-Friday, so a meeting can be added on any day.
-  const days = SCHOOL_DAYS.map((_, d) => ({ d, items: items.filter(x => x.day === d) })); // USER: always every day, even empty
-  const unmarkedPast = meetings.filter(m => m.status === 'scheduled' && m.date < new Date().toISOString().slice(0, 10)).length;
+  // USER: every day even if empty, EXCEPT Thursday (Dec 2026): shown only when it has meetings (or while editing, to add one).
+  const thursday = editing || meetings.some(m => dayOf(m.date) === 4);
+  const days = SCHOOL_DAYS.map((_, d) => ({ d, items: items.filter(x => x.day === d) })).filter(x => x.d !== 4 || thursday);
 
 
+  const editBtn = editing
+    ? <button className="primary" onClick={() => setEditing(false)}><Icon name="check" size={18} /> Done</button>
+    : <button className="primary" onClick={() => setEditing(true)}><Icon name="calendar" size={18} /> Edit this week</button>;
+  const btnInTitle = editInTitle && days.length > 0; // Dashboard (USER, Dec 2026): the button sits right of the schedule's title
   return (
     <>
-      <div className="toolbar no-print">
+      {(showFilters || !btnInTitle || showPublishLink) && <div className="toolbar no-print">
         {showFilters && <>
           <select value={mechFilter} onChange={e => setMechFilter(e.target.value)} aria-label="Filter by Mechaneches">
             <option value="">All Mechanchos</option>{mechNames.map(n => <option key={n} value={n}>{n}</option>)}
@@ -604,15 +607,11 @@ export function ScheduleTab({ data, onMeeting, onChanged, showPublishLink = true
             <option value="">All rooms</option>{roomNames.map(n => <option key={n} value={n}>{n}</option>)}
           </select>
         </>}
-        {editing
-          ? <button className="primary" onClick={() => setEditing(false)}><Icon name="check" size={18} /> Done</button>
-          : <button className="primary" onClick={() => setEditing(true)}><Icon name="calendar" size={18} /> Edit this week</button>}
+        {!btnInTitle && editBtn}
         {showPublishLink && <a className="btn" href={`#/weeks/${week.id}?tab=publish`}><Icon name="print" size={18} /> Print</a>}
-        <span className="count">{meetings.length} meetings</span>
-      </div>
-      {unmarkedPast > 0 && <div className="warn-box no-print">{unmarkedPast} past meeting{unmarkedPast === 1 ? '' : 's'} not marked yet.</div>}
+      </div>}
       {!days.length ? <div className="card empty">{meetings.length ? 'Nothing matches the filters.' : 'No meetings booked yet. Go to step 2, Booking.'}</div> : (
-        <SheetGrid emptyText="No meetings today" title="Mechaneches Meetings Schedule" subtitle={mechFilter || roomFilter ? [mechFilter, roomFilter].filter(Boolean).join(' · ') : null}
+        <SheetGrid emptyText="No meetings today" title="Mechaneches Meetings Schedule" titleAction={btnInTitle ? editBtn : null} subtitle={mechFilter || roomFilter ? [mechFilter, roomFilter].filter(Boolean).join(' · ') : null}
           columns={['Time', 'Student', 'Teacher', '✓']} colClasses={['sched-time', '', '', 'sched-status no-print']}
           days={days.map(day => ({
             key: day.d, label: sheetDayShort(addDays(week.weekStart, day.d)),
@@ -638,6 +637,13 @@ export function ScheduleTab({ data, onMeeting, onChanged, showPublishLink = true
             }),
           }))}
         />
+      )}
+      {(meetings.length > 0 || footLeft || footRight) && (
+        <div className="week-foot no-print">
+          <span>{footLeft}</span>
+          <span className="muted">{meetings.length > 0 && `${meetings.length} meetings`}</span>
+          <span>{footRight}</span>
+        </div>
       )}
       {lm && <LastMinuteForm meeting={lm} data={data} students={stData?.students || []} onClose={() => setLm(null)} onSaved={lmDone} />}
       {newDay !== null && <AddMeetingForm week={week} day={newDay} slots={data.slots} mechanchos={mechData?.mechanchos || []} rooms={roomData?.rooms || []}
@@ -894,7 +900,7 @@ function PublishTab({ week }) {
   const { data } = useLoad(`/api/weeks/${week.id}/print-data`);
   const [board, setBoard] = useState({ changes: true, status: false });
   const [passes, setPasses] = useState({ days: null, only: 'all', sort: 'class' });
-  const [mech, setMech] = useState({ who: '', status: false });
+  const [mech, setMech] = useState({ who: '', days: null });
   if (!data) return <Loading />;
 
   const { changes, meetings } = data;
@@ -902,6 +908,7 @@ function PublishTab({ week }) {
   const active = meetings.filter(m => m.status !== 'rs' && m.status !== 'rsa');
   const meetingDays = [...new Set(active.map(m => dayOf(m.date)))].sort();
   const passDays = passes.days ?? meetingDays;
+  const mechDays = mech.days ?? meetingDays;
   const mechList = [...new Map(active.map(m => [m.mechanechesId, m.mechanechesName])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const changedIds = changes ? new Set([...changes.added, ...Object.keys(changes.changed).map(Number)]) : new Set();
   const onlyChanged = passes.only === 'changed' && hasChanges;
@@ -953,8 +960,13 @@ function PublishTab({ week }) {
             <option value="">All ({mechList.length})</option>
             {mechList.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
-          <label className="check"><input type="checkbox" checked={mech.status} onChange={e => setMech(m => ({ ...m, status: e.target.checked }))} /> Show Completed / RS</label>
-          <a className="btn primary" href={link('mechanchos', { mech: mech.who, status: mech.status ? 1 : 0 })}><Icon name="print" size={18} /> Print</a>
+          <div className="day-checks">
+            {meetingDays.map(d => (
+              <label key={d} className="check small-text"><input type="checkbox" checked={mechDays.includes(d)}
+                onChange={e => setMech(m => ({ ...m, days: e.target.checked ? [...mechDays, d].sort() : mechDays.filter(x => x !== d) }))} /> {DAYS[d].slice(0, 3)}</label>
+            ))}
+          </div>
+          <a className={`btn primary${mechDays.length ? '' : ' disabled'}`} href={mechDays.length ? link('mechanchos', { mech: mech.who, days: mechDays.join(',') }) : undefined}><Icon name="print" size={18} /> Print</a>
         </div>
       </div>
     </>

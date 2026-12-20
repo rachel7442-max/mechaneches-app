@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api, guessTime } from '../api.js';
 import { onDataChange } from '../live.js';
 
@@ -26,7 +27,11 @@ export function Modal({ title, onClose, children, footer, wide }) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
-    const onKey = e => { if (e.key === 'Escape') closeRef.current(); };
+    const onKey = e => {
+      if (e.key !== 'Escape') return;
+      const backs = document.querySelectorAll('.modal-back'); // a window opened on top of this one closes first
+      if (backs[backs.length - 1] === ref.current?.parentElement) closeRef.current();
+    };
     document.addEventListener('keydown', onKey);
     ref.current?.querySelector('input, select, textarea')?.focus(); // only when the dialog opens
     return () => document.removeEventListener('keydown', onKey);
@@ -43,6 +48,16 @@ export function Modal({ title, onClose, children, footer, wide }) {
       </div>
     </div>
   );
+}
+
+/** "Are you sure?" window, shown on top of everything (also on top of another window). */
+export function ConfirmDialog({ title = 'Are you sure?', text, okLabel = 'Yes', onOk, onCancel, danger = true }) {
+  return createPortal(
+    <Modal title={title} onClose={onCancel}
+      footer={<div className="right"><button onClick={onCancel}>Cancel</button>
+        <button className={danger ? 'danger' : 'primary'} onClick={onOk} autoFocus>{okLabel}</button></div>}>
+      <p style={{ margin: 0 }}>{text}</p>
+    </Modal>, document.body);
 }
 
 export function Field({ label, hint, children }) {

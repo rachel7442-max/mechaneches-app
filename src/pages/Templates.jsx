@@ -65,7 +65,7 @@ export default function Templates() {
               <button className="primary" onClick={() => setModal({ type: 'slot', slot: { day: firstEmptyOrSunday(slots) } })}>+ Add slot</button>
               <button onClick={() => window.print()}><Icon name="print" size={18} /> Print</button>
               <button onClick={() => setModal({ type: 'rename', template: current })}>Rename</button>
-              <button onClick={() => setModal({ type: 'newTemplate', copyFrom: current })}>Copy whole template…</button>
+              <button onClick={() => setModal({ type: 'newTemplate', copyFrom: current })}>Duplicate Template</button>
               <button className="danger-outline" onClick={() => setModal({ type: 'delete', template: current })}>Delete template</button>
             </div>
           )}
@@ -240,7 +240,7 @@ function TemplateForm({ template, copyFrom, onClose, onSaved }) {
     if (res) { toast(isRename ? 'Template saved' : 'Template created'); onSaved(res.template); }
   };
   return (
-    <Modal title={isRename ? 'Rename template' : copyFrom ? `Copy "${copyFrom.name}"` : 'New template'} onClose={onClose}
+    <Modal title={isRename ? 'Rename template' : copyFrom ? `Duplicate "${copyFrom.name}"` : 'New template'} onClose={onClose}
       footer={<div className="right">
         <button type="button" onClick={onClose}>Cancel</button>
         <button className="primary" disabled={busy} onClick={submit}>{busy ? 'Saving…' : isRename ? 'Save' : 'Create'}</button>

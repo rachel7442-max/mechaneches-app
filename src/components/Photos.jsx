@@ -3,7 +3,7 @@
 import React, { memo, useCallback, useMemo, useRef, useState } from 'react';
 import Icon from './Icon.jsx';
 import { api } from '../api.js';
-import { useLoad, Modal, ErrorBox, useSaver, toast } from './ui.jsx';
+import { useLoad, Modal, ErrorBox, useSaver, toast, ConfirmDialog } from './ui.jsx';
 
 /** Load a picture (URL or File) and return a small JPEG data URL. */
 export function shrinkImage(src, maxW = 360, maxH = 450) {
@@ -30,6 +30,7 @@ export function PhotoBox({ studentId }) {
   const { data, reload } = useLoad(`/api/students/${studentId}/photo`);
   const { busy, error, save } = useSaver();
   const fileRef = useRef(null);
+  const [asking, setAsking] = useState(false);
   const pick = async f => {
     if (fileRef.current) fileRef.current.value = '';
     if (!f) return;
@@ -37,7 +38,7 @@ export function PhotoBox({ studentId }) {
     if (ok) { toast('Photo saved'); reload(); }
   };
   const remove = async () => {
-    if (!window.confirm('Remove her photo?')) return;
+    setAsking(false);
     if (await save(() => api.del(`/api/students/${studentId}/photo`))) { toast('Photo removed'); reload(); }
   };
   const photo = data?.photo;
@@ -47,9 +48,10 @@ export function PhotoBox({ studentId }) {
       <div className="photo-frame">{photo ? <img src={photo} alt="" /> : <Icon name="students" size={34} />}</div>
       <div className="photo-actions">
         <button type="button" className="small" disabled={busy} onClick={() => fileRef.current?.click()}>{photo ? 'Change photo' : 'Add photo'}</button>
-        {photo && <button type="button" className="small link" disabled={busy} onClick={remove}>Remove</button>}
+        {photo && <button type="button" className="small link" disabled={busy} onClick={() => setAsking(true)}>Remove</button>}
       </div>
       <input ref={fileRef} type="file" accept="image/*" hidden onChange={e => pick(e.target.files[0])} />
+      {asking && <ConfirmDialog text="Remove her photo?" okLabel="Remove" onOk={remove} onCancel={() => setAsking(false)} />}
     </div>
   );
 }

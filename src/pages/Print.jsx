@@ -6,7 +6,8 @@ import SheetGrid, { groupRows } from '../components/SheetGrid.jsx';
 import Icon from '../components/Icon.jsx';
 import SchoolLogo from '../components/SchoolLogo.jsx';
 
-const PAPER = { A4: { w: 210, h: 297 }, Letter: { w: 215.9, h: 279.4 } };
+const PAPER = { A4: { w: 210, h: 297 }, B4: { w: 250, h: 353 }, Letter: { w: 215.9, h: 279.4 } };
+// USER (Dec 2026): the weekly schedule (board) can also be printed on B4; it keeps its own paper choice.
 const ACTIVE = m => m.status !== 'rs' && m.status !== 'rsa';
 const MON = ['Jan.', 'Feb.', 'Mar.', 'Apr.', 'May', 'June', 'July', 'Aug.', 'Sept.', 'Oct.', 'Nov.', 'Dec.'];
 /** '2026-11-15' -> 'Nov. 15' (as on the Word passes) */
@@ -21,8 +22,10 @@ const TITLES = { board: 'Notice board', passes: 'Student passes', mechanchos: 'M
 export default function PrintPage({ weekId, doc }) {
   const { data, error } = useLoad(`/api/weeks/${weekId}/print-data`);
   const opts = hashOptions();
-  const [paper, setPaper] = useState(() => { try { return localStorage.getItem('paper') || 'A4'; } catch { return 'A4'; } });
-  const choosePaper = p => { setPaper(p); try { localStorage.setItem('paper', p); } catch { /* ignore */ } };
+  const paperKey = doc === 'board' ? 'paper-board' : 'paper';
+  const [stored, setPaper] = useState(() => { try { return localStorage.getItem(paperKey) || 'A4'; } catch { return 'A4'; } });
+  const paper = PAPER[stored] && (doc === 'board' || stored !== 'B4') ? stored : 'A4';
+  const choosePaper = p => { setPaper(p); try { localStorage.setItem(paperKey, p); } catch { /* ignore */ } };
 
   if (error) return <div className="print-shell"><ErrorBox error={error} /></div>;
   if (!data) return <div className="print-shell"><Loading /></div>;
@@ -31,7 +34,7 @@ export default function PrintPage({ weekId, doc }) {
   const margins = doc === 'passes' ? '0' : doc === 'board' ? '8mm' : '10mm';
   return (
     <div className="print-shell">
-      <style>{`@page { size: ${paper === 'A4' ? 'A4' : 'letter'} ${landscape ? 'landscape' : 'portrait'}; margin: ${margins}; }`}</style>
+      <style>{`@page { size: ${paper === 'Letter' ? 'letter' : paper} ${landscape ? 'landscape' : 'portrait'}; margin: ${margins}; }`}</style>
       <div className="print-toolbar no-print">
         <a className="btn" href={opts.get('from') === 'dash' ? '#/dashboard' : `#/weeks/${weekId}?tab=publish`}><Icon name="arrowLeft" size={18} /> Back</a>
         <div className="print-title">
@@ -40,7 +43,7 @@ export default function PrintPage({ weekId, doc }) {
         </div>
         <label className="check small-text">Paper:
           <select value={paper} onChange={e => choosePaper(e.target.value)} style={{ width: 'auto', minHeight: 34, padding: '4px 30px 4px 10px' }}>
-            <option value="A4">A4</option><option value="Letter">Letter</option>
+            <option value="A4">A4</option>{doc === 'board' && <option value="B4">B4</option>}<option value="Letter">Letter</option>
           </select>
         </label>
         <button className="primary" onClick={() => {
@@ -70,12 +73,13 @@ function Board({ data, opts, paper }) {
     ...meetings.filter(m => ACTIVE(m) || showStatus).map(m => ({ key: `m${m.id}`, day: dayOf(m.date), time: m.time, mech: m.mechanechesName, m })),
     ...(showChanges && !showStatus ? changes.cancelled.map(c => ({ key: `c${c.id}`, day: dayOf(c.date), time: c.time, mech: c.mech, cancelled: c })) : []),
   ];
-  const days = SCHOOL_DAYS.map((_, d) => ({ d, items: items.filter(x => x.day === d) })); // USER: always the full week
+  // USER: the full week, but Thursday only if it has meetings (Dec 2026).
+  const days = SCHOOL_DAYS.map((_, d) => ({ d, items: items.filter(x => x.day === d) })).filter(x => x.d !== 4 || x.items.length);
   const size = PAPER[paper];
 
   return (
     <div className="paper landscape" style={{ width: `${size.h}mm` }}>
-      <SchoolLogo className="print-logo board-logo" />
+      <SchoolLogo kind="print" className="print-logo board-logo" />
       <SheetGrid emptyText="No meetings today" title="Mechaneches Meetings Schedule"
         subtitle={showChanges ? `Week of ${weekRange(week.weekStart)} · UPDATED ${formatDateTime(new Date().toISOString())}` : `Week of ${weekRange(week.weekStart)}`}
         columns={showStatus ? ['Time', 'Student', 'Teacher', 'Status'] : ['Time', 'Student', 'Teacher']}
@@ -147,7 +151,7 @@ function Passes({ data, opts, paper }) {
         <div key={pi} className="paper pass-page" style={{ width: `${size.w}mm`, height: `${size.h}mm`, gridTemplateRows: `repeat(${rows}, 1fr)` }}>
           {page.map(m => (
             <div key={m.id} className={`pass pass-${perPage}`}>
-              <div className="pass-top"><span>Date: {passDate(m.date)}</span><SchoolLogo className="pass-logo" /><strong>{m.className}</strong></div>
+              <div className="pass-top"><span>Date: {passDate(m.date)}</span><SchoolLogo kind="print" className="pass-logo" /><strong>{m.className}</strong></div>
               <p>Dear <span className="pass-name">{m.studentName}</span>,</p>
               <p>You have a meeting with {m.mechanechesName} in {m.roomName || 'the office'} at {shortTime(m.time)}.</p>
               <p>Please show the pass to the teacher as you leave the classroom.</p>
@@ -170,45 +174,47 @@ function MechSchedules({ data, opts, paper }) {
   const list = meetings.filter(m => ACTIVE(m) || showStatus).filter(m => !days.length || days.includes(dayOf(m.date)));
   const ids = [...new Set(list.map(m => m.mechanechesId))]
     .filter(id => !only.length || only.includes(id));
-  const people = ids.map(id => {
+  // USER (Dec 2026): one page per Mechaneches PER DAY (the office hands them out day by day): by day, then name.
+  const pages = [];
+  for (const id of ids) {
     const mine = list.filter(m => m.mechanechesId === id).sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
-    return { id, name: mine[0]?.mechanechesName || '', meetings: mine };
-  }).sort((a, b) => a.name.localeCompare(b.name));
+    for (const d of [...new Set(mine.map(m => m.date))]) {
+      pages.push({ key: `${id}-${d}`, name: mine[0]?.mechanechesName || '', date: d, meetings: mine.filter(m => m.date === d) });
+    }
+  }
+  pages.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
   const size = PAPER[paper];
 
-  if (!people.length) return <div className="paper empty">No meetings to print.</div>;
-  return people.map(p => {
-    const days = [...new Set(p.meetings.map(m => m.date))];
+  if (!pages.length) return <div className="paper empty">No meetings to print.</div>;
+  return pages.map(p => {
+    const n = p.meetings.filter(ACTIVE).length;
     return (
-      <div key={p.id} className="paper mech-page" style={{ width: `${size.w}mm`, minHeight: `${size.h}mm` }}>
-        <SchoolLogo className="print-logo" />
+      <div key={p.key} className="paper mech-page" style={{ width: `${size.w}mm`, minHeight: `${size.h}mm` }}>
+        <SchoolLogo kind="print" className="print-logo" />
         <div className="mech-head">
-          <div><div className="mech-name">{p.name}</div><div className="muted">Mechaneches Meetings · week of {weekRange(week.weekStart)}</div></div>
-          <div className="mech-count">{p.meetings.filter(ACTIVE).length} meeting{p.meetings.filter(ACTIVE).length === 1 ? '' : 's'}</div>
+          <div><div className="mech-name">{p.name}</div><div className="muted">Mechaneches Meetings · {longDate(p.date)}</div></div>
+          <div className="mech-count">{n} meeting{n === 1 ? '' : 's'}</div>
         </div>
-        {days.map(d => (
-          <div key={d} className="mech-day">
-            <h3>{longDate(d)}</h3>
-            <table className="mech-table">
-              <thead><tr><th style={{ width: '11%' }}>Time</th><th style={{ width: '27%' }}>Student</th><th style={{ width: '8%' }}>Class</th><th style={{ width: '17%' }}>Room</th><th style={{ width: '7%' }}>Met</th><th>Comments</th></tr></thead>
-              <tbody>{p.meetings.filter(m => m.date === d).map(m => (
-                <tr key={m.id} className={ACTIVE(m) ? '' : 'mech-rs'}>
-                  <td className="mech-time">{formatTime(m.time)}</td>
-                  <td><strong>{m.studentName}</strong>
-                    {m.isRequest ? <div className="mech-note">Requested · her Mechaneches: {m.assignedMechanechesDisplayName || '—'}</div> : null}</td>
-                  <td>{m.className}</td>
-                  <td>{m.roomName}</td>
-                  <td className="mech-box-cell">
-                    {showStatus && m.status === 'completed' ? <span className="mech-box checked">✓</span>
-                      : showStatus && !ACTIVE(m) ? <span className="mech-rs-tag">RS</span>
-                        : <span className="mech-box" />}
-                  </td>
-                  <td className="mech-comment">{showStatus && !ACTIVE(m) && m.rsReason ? RS_REASONS[m.rsReason] + (m.rsNote ? `: ${m.rsNote}` : '') : ''}</td>
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
-        ))}
+        <div className="mech-day">
+          <table className="mech-table">
+            <thead><tr><th style={{ width: '11%' }}>Time</th><th style={{ width: '27%' }}>Student</th><th style={{ width: '8%' }}>Class</th><th style={{ width: '17%' }}>Room</th><th style={{ width: '7%' }}>Met</th><th>Comments</th></tr></thead>
+            <tbody>{p.meetings.map(m => (
+              <tr key={m.id} className={ACTIVE(m) ? '' : 'mech-rs'}>
+                <td className="mech-time">{formatTime(m.time)}</td>
+                <td><strong>{m.studentName}</strong>
+                  {m.isRequest ? <div className="mech-note">Requested · her Mechaneches: {m.assignedMechanechesDisplayName || '—'}</div> : null}</td>
+                <td>{m.className}</td>
+                <td>{m.roomName}</td>
+                <td className="mech-box-cell">
+                  {showStatus && m.status === 'completed' ? <span className="mech-box checked">✓</span>
+                    : showStatus && !ACTIVE(m) ? <span className="mech-rs-tag">RS</span>
+                      : <span className="mech-box" />}
+                </td>
+                <td className="mech-comment">{showStatus && !ACTIVE(m) && m.rsReason ? RS_REASONS[m.rsReason] + (m.rsNote ? `: ${m.rsNote}` : '') : ''}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
         <div className="mech-notes">
           <div className="mech-notes-title">Comments, requests and updates for the office:</div>
           {Array.from({ length: 6 }).map((_, i) => <div key={i} className="mech-line" />)}
@@ -268,7 +274,7 @@ export function GirlSheets() {
       {!girls.length && <div className="paper empty">No girls to print.</div>}
       {girls.map(g => (
         <div key={g.id} className="paper girl-page" style={{ width: `${size.w}mm`, height: `${size.h - 1}mm` }}>
-          <SchoolLogo className="print-logo girl-logo" />
+          <SchoolLogo kind="print" className="print-logo girl-logo" />
           <div className="girl-head">
             <div>
               <div className="girl-name">{g.lastName}, {g.firstName}</div>

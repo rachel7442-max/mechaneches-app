@@ -92,7 +92,7 @@ code { background: #eef2f7; padding: 1px 6px; border-radius: 5px; font-size: .9e
 .icon-btn { background: transparent; border: none; color: var(--sidebar-text); padding: 8px; border-radius: 8px; box-shadow: none; }
 .icon-btn:hover { background: rgba(255, 255, 255, .1); color: #fff; }
 
-.main { flex: 1; min-width: 0; padding: 30px 40px 64px; max-width: 1680px; }
+.main { flex: 1; min-width: 0; padding: 24px 22px 48px; max-width: 1680px; } /* USER (Dec 2026): smaller margins around tables and schedules */
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
 .page-head p { color: var(--muted); margin: 0; max-width: 820px; }
 
@@ -158,6 +158,7 @@ input[type="search"] {
 .toolbar select { width: auto; min-width: 140px; }
 .toolbar input, .toolbar select { min-height: 38px; padding-top: 7px; padding-bottom: 7px; font-size: .93rem; }
 .toolbar .count { color: var(--muted); margin-left: auto; font-size: .92rem; }
+.students-count { color: var(--muted); font-size: .92rem; margin: 10px 4px 0; }
 
 /* ---------- tables ---------- */
 .table-wrap { overflow-x: auto; }
@@ -260,8 +261,9 @@ a.stat:hover { border-color: #b9cbe4; box-shadow: 0 4px 14px rgba(16, 24, 40, .0
 .tabs button.active { background: #fff; color: var(--primary); box-shadow: var(--shadow); }
 
 /* ---------- hang-up sheet layout (Weekly Template, week schedule) ---------- */
-.sched-sheet { background: #fff; border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 12px 10px; }
-.sched-title { text-align: center; font-size: 1.2rem; font-weight: 700; letter-spacing: -.01em; }
+.sched-sheet { background: #fff; border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 10px 8px 8px; }
+.sched-title { text-align: center; font-size: 1.2rem; font-weight: 700; letter-spacing: -.01em; position: relative; min-height: 40px; }
+.sched-title-action { position: absolute; right: 0; top: 50%; transform: translateY(-50%); font-size: 1rem; font-weight: 400; letter-spacing: 0; }
 .sched-subtitle { text-align: center; color: var(--muted); margin-bottom: 8px; font-size: .82rem; }
 .sched-scroll { overflow-x: auto; }
 .sched-grid { display: grid; gap: 0; align-items: stretch; border: 1px solid var(--sheet-line); border-radius: 10px; overflow: hidden; }
@@ -604,10 +606,12 @@ th { font-weight: 600; }
 .settings-pane .page-head { margin-bottom: 10px; }
 
 /* notes & reminders */
-.reminders { background: #fffbea; border: 1px solid #f0dc9f; border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; }
-.reminders-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; color: #6e4600; margin-bottom: 6px; }
+.reminders { background: #fffbea; border: 1px solid #f0dc9f; border-radius: 10px; padding: 6px 10px; margin-bottom: 10px; }
+.week-foot { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; margin: 10px 2px 0; font-size: .92rem; }
+.week-foot > span:last-child { justify-self: end; }
+.reminders-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; color: #6e4600; margin-bottom: 2px; }
 .reminders-head span { display: inline-flex; align-items: center; gap: 6px; }
-.note-row { display: flex; align-items: flex-start; gap: 10px; padding: 8px 6px; border-radius: 8px; cursor: pointer; }
+.note-row { display: flex; align-items: flex-start; gap: 10px; padding: 4px 6px; border-radius: 8px; cursor: pointer; }
 .note-row:hover { background: rgba(0, 0, 0, .03); }
 .note-row + .note-row { border-top: 1px solid rgba(0, 0, 0, .06); }
 .note-row.done .note-text { color: var(--muted); text-decoration: line-through; }
@@ -649,7 +653,7 @@ th { font-weight: 600; }
 .tracker-table td { vertical-align: middle; }
 .tracker-table { table-layout: fixed; }
 .tracker-table .tr-name { overflow: hidden; text-overflow: ellipsis; }
-.tracker-table th, .tracker-table td { padding-left: 8px; padding-right: 8px; }
+.tracker-table th, .tracker-table td { padding: 8px; }
 .tracker-table .tr-mech { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tr-dates { display: flex; flex-wrap: wrap; gap: 4px; }
 .td { display: inline-block; padding: 0 5px; border: 1px solid var(--border, #dde3ea); border-radius: 4px; font-size: 14px; white-space: nowrap; }
@@ -696,7 +700,7 @@ th { font-weight: 600; }
 }
 
 /* ---------- school logo (stored with the data: /api/logo) ---------- */
-.sidebar-logo { display: block; width: calc(100% - 80px); max-height: 54px; object-fit: contain; margin: 16px auto 0; }
+.sidebar-logo { display: block; width: calc(100% - 96px); max-height: 74px; object-fit: contain; margin: 22px auto 14px; }
 .login-school-logo { display: block; max-width: 230px; max-height: 110px; object-fit: contain; }
 .app-print-logo { display: none; }
 .print-logo { display: block; height: 16mm; max-width: 70%; margin: 0 auto 3mm; object-fit: contain; }

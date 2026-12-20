@@ -70,7 +70,6 @@ export default function Students() {
           <option value="mech">Sort: Mechaneches</option>
           <option value="class">Sort: class</option>
         </select>
-        <span className="count">{shown.length} student{shown.length === 1 ? '' : 's'}</span>
       </div>
 
       <div className="card tight">
@@ -81,7 +80,7 @@ export default function Students() {
             <tbody>
               {sorted.map(s => (
                 <tr key={s.id} className="clickable" onClick={() => setEditing(s)}>
-                  <td className="tr-name">{s.firstName} {s.lastName}
+                  <td className="tr-name">{s.lastName}, {s.firstName}
                     {s.additionalInfo ? <> <span className="badge blue" title="Has additional information"><Icon name="lock" size={12} /></span></> : null}</td>
                   <td>{s.className}</td>
                   <td className="tr-mech">{s.mechanechesName || '—'}</td>
@@ -94,6 +93,7 @@ export default function Students() {
           {!shown.length && <div className="empty">{students.length ? 'No students match your search.' : 'No students yet. Add one, or import your Excel workbook.'}</div>}
         </div>
       </div>
+      <p className="count students-count">{shown.length} student{shown.length === 1 ? '' : 's'}</p>
 
       {editing && (
         <StudentForm student={editing} mechanchos={mechanchos} classes={classes}

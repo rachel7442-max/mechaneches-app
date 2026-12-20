@@ -16,7 +16,6 @@ import PublishHome from './pages/PublishHome.jsx';
 import Notes from './pages/Notes.jsx';
 import Reports from './pages/Reports.jsx';
 import Icon from './components/Icon.jsx';
-import Logo from './components/Logo.jsx';
 import SchoolLogo from './components/SchoolLogo.jsx';
 import Data from './pages/Data.jsx';
 
@@ -85,14 +84,7 @@ export default function App() {
   return (
     <div className="layout">
       <aside className="sidebar">
-        <SchoolLogo className="sidebar-logo" />
-        <div className="brand">
-          <Logo />
-          <div>
-            <div className="brand-title">Mechaneches</div>
-            <div className="brand-sub">Meeting Scheduling</div>
-          </div>
-        </div>
+        <SchoolLogo kind="light" className="sidebar-logo" />
         <nav className="nav">
           {NAV.map((p, i) => p.section
             ? <div key={i} className="nav-section">{p.section}</div>
@@ -110,7 +102,7 @@ export default function App() {
         </div>
       </aside>
       <main className="main">
-        <SchoolLogo className="app-print-logo" />
+        <SchoolLogo kind="print" className="app-print-logo" />
         {auth.restartNeeded && (
           <div className="warn-box no-print"><strong>The app was updated.</strong> Please restart it so everything works: close the app's window
             (on the Mac: the Terminal window; on Windows: the black window) and start it again. On the school server it restarts by itself after UPDATE-APP.</div>
