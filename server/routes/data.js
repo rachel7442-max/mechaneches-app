@@ -8,7 +8,7 @@ import { clean, requireText, toBool, intOrNull, stripTitle } from '../util.js';
 
 const STUDENT_SELECT = `SELECT s.id, s.first_name AS firstName, s.last_name AS lastName, s.class_name AS className,
   s.mechaneches_id AS mechanechesId, m.short_name AS mechanechesName, m.display_name AS mechanechesDisplayName,
-  s.additional_info AS additionalInfo, s.active, s.updated_at AS updatedAt,
+  s.active, s.updated_at AS updatedAt,
   (SELECT MAX(COALESCE(x.actual_date, x.meeting_date)) FROM meetings x WHERE x.student_id = s.id AND x.meeting_date >= (SELECT COALESCE(MAX(start_date), '0000-01-01') FROM school_years) AND x.status = 'completed') AS lastCompleted,
   (SELECT COUNT(*) FROM meetings x WHERE x.student_id = s.id AND x.meeting_date >= (SELECT COALESCE(MAX(start_date), '0000-01-01') FROM school_years) AND x.status = 'completed') AS completedCount,
   (SELECT COUNT(*) FROM meetings x WHERE x.student_id = s.id AND x.meeting_date >= (SELECT COALESCE(MAX(start_date), '0000-01-01') FROM school_years) AND x.status IN ('rs', 'rsa')) AS rsCount,
@@ -40,7 +40,7 @@ function newClassOnComingMeetings(studentId, cls) {
 function studentFields(body) {
   return [
     requireText(body.firstName, 'First name'), requireText(body.lastName, 'Last name'),
-    clean(body.className), checkMech(body.mechanechesId), String(body.additionalInfo ?? '').trim(),
+    clean(body.className), checkMech(body.mechanechesId), '', // additional_info: USER removed it (Dec 2026), always empty
     1, // USER (Dec 2026): no inactive girls - a girl who left is deleted
   ];
 }

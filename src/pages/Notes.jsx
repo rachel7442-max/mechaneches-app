@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { matches, longDate } from '../api.js';
+import { todayIso, matches, longDate } from '../api.js';
 import { useLoad, ErrorBox, Loading } from '../components/ui.jsx';
 import Icon from '../components/Icon.jsx';
 import { NoteForm, NoteRow } from '../components/Notes.jsx';
@@ -13,7 +13,7 @@ export default function Notes() {
   const { data, error, reload } = useLoad(`/api/notes?status=${status}`);
   if (error) return <ErrorBox error={error} />;
   const notes = (data?.notes || []).filter(n => matches(search, n.text, n.studentName, n.mechanechesName));
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
 
   return (
     <>

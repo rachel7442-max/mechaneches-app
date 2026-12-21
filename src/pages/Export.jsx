@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import Icon from '../components/Icon.jsx';
 
 const EXPORTS = [
@@ -11,20 +11,13 @@ const EXPORTS = [
 ];
 
 export default function ExportPage() {
-  const [sensitive, setSensitive] = useState(false);
-  const href = what => `/api/export/${what}${sensitive && (what === 'all' || what === 'students') ? '?sensitive=1' : ''}`;
+  const href = what => `/api/export/${what}`;
   return (
     <>
       <div className="page-head">
         <div>
           <h1>Export to Excel</h1>
         </div>
-      </div>
-      <div className="card">
-        <label className="check">
-          <input type="checkbox" checked={sensitive} onChange={e => setSensitive(e.target.checked)} />
-          <Icon name="lock" size={18} /> Include the students' sensitive "Additional information"
-        </label>
       </div>
       <div className="export-grid">
         {EXPORTS.map(e => (

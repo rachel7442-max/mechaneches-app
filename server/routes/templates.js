@@ -1,7 +1,8 @@
 // Weekly availability templates and their slots.
 import { all, get, run, transaction } from '../db.js';
-import { bad, notFound } from '../http.js';
+import { bad, notFound, HttpError } from '../http.js';
 import { clean, requireText, requireTime, intOrNull } from '../util.js';
+import { defaultTemplateId } from '../scheduling.js';
 
 const SLOT_SELECT = `SELECT s.id, s.template_id AS templateId, s.day_of_week AS day, s.period, s.start_time AS time,
   s.mechaneches_id AS mechanechesId, m.short_name AS mechanechesName, m.display_name AS mechanechesDisplayName, m.active AS mechanechesActive,
@@ -28,10 +29,20 @@ function slotFields(body) {
   return [day, clean(body.period), requireTime(body.time), mech, room];
 }
 
+/** Same template, day, time and room already used by another slot (two Mechanchos in one room): ask first. */
+function roomClash(templateId, [day, , time, , room], exceptId = 0, force) {
+  if (!room || force) return;
+  const other = get(`SELECT COALESCE(m.display_name, m.short_name, '') AS who, r.name AS room FROM template_slots s
+    LEFT JOIN mechanchos m ON m.id = s.mechaneches_id LEFT JOIN rooms r ON r.id = s.room_id
+    WHERE s.template_id = ? AND s.day_of_week = ? AND s.start_time = ? AND s.room_id = ? AND s.id <> ? LIMIT 1`, templateId, day, time, room, exceptId);
+  if (other) throw new HttpError(409, 'Please confirm.', { needsConfirm: true,
+    warnings: [`${other.room} is already used at this time${other.who ? ` by ${other.who}` : ''}.`] });
+}
+
 const touch = id => run("UPDATE availability_templates SET updated_at = datetime('now') WHERE id = ?", id);
 
 export default function register(r) {
-  r.get('/api/templates', () => ({ templates: all(TEMPLATE_SELECT + ' ORDER BY t.name COLLATE NOCASE') }));
+  r.get('/api/templates', () => ({ templates: all(TEMPLATE_SELECT + ' ORDER BY t.name COLLATE NOCASE'), defaultTemplateId: defaultTemplateId() }));
 
   r.get('/api/templates/:id', ({ params }) => {
     const template = requireTemplate(params.id);
@@ -89,8 +100,10 @@ export default function register(r) {
 
   r.post('/api/templates/:id/slots', ({ params, body }) => {
     const t = requireTemplate(params.id);
+    const f = slotFields(body);
+    roomClash(t.id, f, 0, body.force);
     const id = run('INSERT INTO template_slots (template_id, day_of_week, period, start_time, mechaneches_id, room_id) VALUES (?, ?, ?, ?, ?, ?)',
-      t.id, ...slotFields(body)).lastInsertRowid;
+      t.id, ...f).lastInsertRowid;
     touch(t.id);
     return { slot: get(SLOT_SELECT + ' WHERE s.id = ?', id) };
   });
@@ -98,8 +111,10 @@ export default function register(r) {
   r.put('/api/slots/:id', ({ params, body }) => {
     const slot = get('SELECT * FROM template_slots WHERE id = ?', Number(params.id));
     if (!slot) throw notFound('This slot no longer exists.');
+    const f = slotFields(body);
+    roomClash(slot.template_id, f, slot.id, body.force);
     run("UPDATE template_slots SET day_of_week = ?, period = ?, start_time = ?, mechaneches_id = ?, room_id = ?, updated_at = datetime('now') WHERE id = ?",
-      ...slotFields(body), slot.id);
+      ...f, slot.id);
     touch(slot.template_id);
     return { slot: get(SLOT_SELECT + ' WHERE s.id = ?', slot.id) };
   });

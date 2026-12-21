@@ -76,7 +76,7 @@ function findStudentHeader(ws, namedSheet) {
     const c = {};
     ws.getRow(r).eachCell((cell, i) => { const k = headerKey(cell.value); if (k && !(k in c)) c[k] = i; });
     const { cFirst, cLast, cFull, cClass, cMech } = listColumns(c);
-    const cInfo = col(c, 'additionalinfo', 'additionalinformation'), cActive = col(c, 'active');
+    const cInfo = null, cActive = col(c, 'active'); // USER (Dec 2026): no "Additional info" any more - that column is ignored
     const hasNames = (cFirst && cLast) || cFull;
     if ((namedSheet && cFirst && cLast) || (hasNames && cClass && cMech)) {
       return { rowNumber: r, cFirst, cLast, cFull, cClass, cMech, cInfo, cActive };
@@ -461,7 +461,6 @@ export function buildPlan(parsed, options = {}) {
       const changes = {}; const desc = [];
       if (r.className !== cur.class_name) { changes.class_name = r.className; desc.push(`Class: ${cur.class_name || '(none)'} → ${r.className || '(none)'}`); }
       if ((r.mechShort || '').toLowerCase() !== (cur.mech || '').toLowerCase()) { changes.mech = r.mechShort; desc.push(`Mechaneches: ${cur.mech || '(none)'} → ${r.mechShort || '(none)'}`); }
-      if (r.info !== undefined && r.info !== cur.additional_info) { changes.additional_info = r.info; desc.push('Additional info changed'); }
       if (active !== cur.active) { changes.active = active; desc.push(active ? 'Reactivated' : 'Deactivated'); }
       if (desc.length) st.update.push({ id: cur.id, name: `${cur.first_name} ${cur.last_name}`, changes, desc });
       else st.unchanged++;
@@ -625,7 +624,7 @@ export function applyPlan(parsed, plan, options = {}) {
 const UPDATABLE = {
   mechanchos: ['display_name', 'phone', 'email', 'notes', 'active'],
   rooms: ['restrictions', 'active'],
-  students: ['class_name', 'mechaneches_id', 'additional_info', 'active'],
+  students: ['class_name', 'mechaneches_id', 'active'],
 };
 function updateRow(table, id, changes) {
   const cols = Object.keys(changes).filter(c => UPDATABLE[table].includes(c));

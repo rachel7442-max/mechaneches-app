@@ -263,7 +263,9 @@ a.stat:hover { border-color: #b9cbe4; box-shadow: 0 4px 14px rgba(16, 24, 40, .0
 /* ---------- hang-up sheet layout (Weekly Template, week schedule) ---------- */
 .sched-sheet { background: #fff; border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 10px 8px 8px; }
 .sched-title { text-align: center; font-size: 1.2rem; font-weight: 700; letter-spacing: -.01em; position: relative; min-height: 40px; }
-.sched-title-action { position: absolute; right: 0; top: 50%; transform: translateY(-50%); font-size: 1rem; font-weight: 400; letter-spacing: 0; }
+.sched-title:has(.sched-title-action) { min-height: 50px; display: flex; align-items: center; justify-content: center; margin-bottom: 8px; }
+.sched-title-action { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); font-size: .95rem; font-weight: 400; letter-spacing: 0; }
+.sched-title-action button { min-height: 38px; padding: 6px 14px; }
 .sched-subtitle { text-align: center; color: var(--muted); margin-bottom: 8px; font-size: .82rem; }
 .sched-scroll { overflow-x: auto; }
 .sched-grid { display: grid; gap: 0; align-items: stretch; border: 1px solid var(--sheet-line); border-radius: 10px; overflow: hidden; }
@@ -750,3 +752,13 @@ th { font-weight: 600; }
 .doc-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
 .print-today { display: flex; flex-direction: column; gap: 10px; }
 .print-today .btn { justify-content: flex-start; min-height: 48px; font-size: 17px; }
+
+/* Settings > Backups: System health */
+table.health { width: auto; }
+table.health td { padding: 4px 18px 4px 0; border: none; }
+.health-ok { color: var(--success); }
+.health-bad { color: var(--danger); }
+.health-list { margin: 6px 0 0; padding-left: 18px; max-height: 220px; overflow-y: auto; }
+.health-list li { margin: 3px 0; word-break: break-word; }
+
+.week-links { margin-top: 30px; display: flex; gap: 24px; }

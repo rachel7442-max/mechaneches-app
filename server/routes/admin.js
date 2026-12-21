@@ -8,6 +8,7 @@ import { bad, HttpError, readBody, sendFile } from '../http.js';
 import { parseWorkbook, buildPlan, applyPlan, publicPlan } from '../excel/importer.js';
 import { buildExport } from '../excel/exporter.js';
 import { makeBackup, listBackups } from '../backup.js';
+import { systemHealth } from '../health.js';
 import { sundayOf, addDays, today } from '../dates.js';
 import { weekSummariesFrom } from '../scheduling.js';
 
@@ -110,18 +111,21 @@ export default function register(r) {
     const from = iso(query.get('from')), to = iso(query.get('to'));
     // archive = this school year's "All Data" (step 1 of the new-year wizard; a new year can only start after it)
     const yearName = params.what === 'archive' ? listYears()[0].name : (query.get('name') || '').replace(/[^0-9-]/g, '');
-    const buffer = await buildExport(params.what, { includeSensitive: query.get('sensitive') === '1', from, to, yearName });
+    const buffer = await buildExport(params.what, { from, to, yearName });
     if (params.what === 'archive') markYearEndDownloaded();
     sendFile(res, buffer, `Mechaneches ${label} ${yearName || today()}.xlsx`);
   });
 
   // The address other office computers use ("localhost" only works on this computer itself).
   r.get('/api/server-info', () => {
+    const host = process.env.HOST || '0.0.0.0';
+    if (/^(127\.|localhost$|::1$)/.test(host)) return { localOnly: true }; // started for this computer only: no address to give out
     const port = Number(process.env.PORT) || 3000;
     const ips = Object.values(os.networkInterfaces()).flat().filter(a => a && a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')).map(a => a.address);
     return { name: `http://${os.hostname().replace(/\.local$/, '')}:${port}`, numbers: ips.map(ip => `http://${ip}:${port}`) };
   });
 
+  r.get('/api/health', () => systemHealth());
   r.get('/api/backups', () => ({ backups: listBackups(), backend }));
   r.post('/api/backups', () => ({ file: makeBackup('manual'), backups: listBackups(), backend }));
 }

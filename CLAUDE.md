@@ -49,6 +49,14 @@ server/excel/importer.js parseWorkbook → buildPlan (preview) → applyPlan (on
 server/excel/exporter.js export sheets (re-importable)
 server/routes/*.js       auth+users, data (students/mechanchos/rooms), templates (+slots), admin (import/export/backups/dashboard)
 src/                     React app; hash routing (#/students); pages in src/pages; shared UI in src/components/ui.jsx
+src/pages/Week.jsx       week page shell (tabs, header, modals); steps in src/pages/week/: Availability, Booking, Schedule,
+                         PrintTab, Changes, forms.jsx (girl picker, last-minute, add girl / meeting). Week.jsx re-exports
+                         ScheduleTab + StatusForm for the Dashboard.
+server/health.js         Settings -> Backups "System health": database + ms, live updates (Supabase), last backup, problems
+                         in server.log (last 7 days), free disk space. GET /api/health. Log lines start [YYYY-MM-DD HH:MM:SS].
+server/changelog.js      who changed what: tracked(user, action, meetingId, fn) snapshots the meeting before/after and writes
+                         change_log (SQLite 010 / PG 009). Week page -> "Changes" link (GET /api/weeks/:id/changes).
+test/                    npm test (node:test, no packages): unit, migrations parity, api (real server on a temp SQLite folder)
 scripts/supervisor.js    keep-alive wrapper used by the Windows task
 scripts/dev.js           npm run dev: node --watch server + vite (5173, proxies /api to 3000)
 scripts/reset-password.js emergency password reset from the server console
@@ -69,7 +77,8 @@ START-APP-MAC.command    Mac double-click launcher
   in ui.jsx). Pattern = the Master Grid: meetings every 15 min from the period's start (its most used time), e.g. period 1 =
   9:15, 9:30, 9:45; period 2 = 10:05, 10:20, 10:35. Times on that pattern first, in order, skipping a time this Mechaneches
   already has that day; odd one-off times last. The time keeps following the period until the user types her own time.
-  Hint "Usual time for period N".
+  Hint "Usual time for period N". A week with NO slots (imported week, template not loaded) guesses from the week's template, else the biggest
+  template. Dashboard shows "This week's time slots aren't loaded yet. Load the template" for such a week.
 - Days: `day_of_week` 0=Sunday … 4=Thursday. USER (Dec 2026): NO meetings on Friday — `SCHOOL_DAYS` (src/api.js) for every
   day list/grid/choice, server accepts 0..4 only, week labels end Thursday. `DAYS` (still 6 names) is only for naming dates.
   The schedule (Dashboard + week Schedule tab) AND the printed notice board always show Sun–Wed; empty days say
@@ -81,8 +90,8 @@ START-APP-MAC.command    Mac double-click launcher
   history stays intact via meeting snapshots. USER (Dec 2026): girls can NEVER be deleted one by one (no button, no
   DELETE /api/students route) — only the new-school-year wizard removes girls not on the new list.
   Templates and template slots can be deleted.
-- Students' `additional_info` is sensitive: office-only, excluded from Excel export unless "include sensitive" ticked,
-  never on printouts.
+- Students' "Additional information" was REMOVED (USER, Dec 2026): no field, no export checkbox, import ignores that column,
+  the API always saves ''. The `additional_info` column stays in the DB (empty) so no migration was needed.
 - .bat/.ps1 files must keep CRLF line endings (`.gitattributes`). Avoid unescaped `(` `)` inside `if (...)` blocks in .bat.
 - node_modules is platform-specific (vite/esbuild/rollup native parts). The launchers delete and reinstall a foreign one:
   Windows .bat files check `node_modules\.bin\vite.cmd`; the Mac launcher checks `.bin/vite` + `@rollup/*darwin*`.
@@ -106,6 +115,8 @@ START-APP-MAC.command    Mac double-click launcher
   Edit mode shows all days Sun-Fri, each with "+ Add" -> one window: time, Mechaneches, room, girl -> POST
   /api/weeks/:id/slots {lastMinute: true, studentId, force} creates the slot AND books her in one transaction.
   Weeks with Completed/RS meetings can't be deleted.
+  "Change the Mechaneches" (every meeting, also slot-less/imported; default for those): PUT /api/meetings/:id/mechaneches
+  {mechanechesId} sets who it is/was with (is_request = differs from her own); slot, time, status unchanged.
   Edit mode: the TIME of each row is a button → "Change the time" → PUT /api/week-slots/:id/time {time} (any week status;
   marks the slot changed, her meeting follows, template untouched; refuses a 2nd slot for the same Mechaneches + day + time)
   or PUT /api/meetings/:id/time for slot-less (imported) meetings. The grid re-sorts on reload; shows in "Changed since the last print".
@@ -171,7 +182,6 @@ START-APP-MAC.command    Mac double-click launcher
   new names with 3+ words get a "check the split" warning. Mechaneches written with a title ("Mrs. Levy") is stripped to
   the short name, and the full text becomes the display name of a newly created Mechaneches. Only the first student sheet is used.
 - Students matched by whole name "first last" (case/space-insensitive, so the first/last split doesn't matter).
-  Missing Additional Info column = leave existing info untouched.
 - Importing a template **replaces** all slots of the template with the same name.
 - Mechanchos/rooms referenced by students/slots are created automatically.
 - Preview (`/api/import/preview`) keeps the parsed file in memory 30 min (token); confirm re-plans against the current DB,
@@ -247,7 +257,7 @@ Mechaneches on meeting rows).
 - Sidebar (user request) = daily work only: Dashboard, Weekly Scheduling, Notes, Students, Reports, Settings. The sidebar "Print"
   page (#/publish) is hidden (user, Dec 2026): each week row in Weekly Scheduling has a Print button → #/weeks/ID?tab=publish. ALL SETUP is in
   Settings tabs (`#/settings/<tab>`): students (add/edit), mechanchos, rooms, template, staff (add, reset,
-  DELETE, own password), excel (import + export), year, backups. Old pages (#/mechanchos, #/rooms, #/templates, #/import,
+  DELETE, own password), excel (downloads only; USER Dec 2026: the general Excel upload was removed from Settings - girls come in via School year + New semester; #/import still works hidden, e.g. for an empty system), year, backups. Old pages (#/mechanchos, #/rooms, #/templates, #/import,
   #/export) still work but are hidden from the sidebar. Permanent DELETE endpoints for mechanchos/rooms/users (NOT students):
   links are set NULL; past meetings keep snapshot names. Can't delete yourself or the last active user.
 - Students page has "Add a student" and "New semester" (USER, Dec 2026: Change classes and/or Change Mechanchos, one window; Excel
@@ -306,6 +316,12 @@ Mechaneches on meeting rows).
 - Speed: every query is one trip to Frankfurt (~70 ms). Avoid one-query-per-row loops in screens; combine counts into one query
   (see WEEK_COUNTS / weekSummariesFrom, dashboard; week page = requireWeekWithCounts + one priorities query: 5 + 3 queries). `MECH_DEBUG_SQL=1` logs queries + ms per request. Sessions are cached 30 s,
   currentYearStart() 2 s (and after any local write).
+- ANSWER MEMORY (server/cache.js, Dec 2026 "app is slow"): GET answers of the screens' data (CACHEABLE regex: dashboard,
+  weeks…, students…, mechanchos, rooms, templates, notes, years) are remembered per URL and served with 0 queries. Cleared
+  on ANY write by this server (index.js, before answering) and on every pg NOTIFY from another computer (live.js); while
+  LISTEN isn't connected nothing is cached; TTL 60 s. A new cacheable route must not depend on the user. Data written
+  outside requests (scripts) shows within 60 s. Browser: api.get shares identical requests in flight (getOnce).
+  /api/files uses octet_length(data) (LENGTH read the whole 18 MB file: 2.5 s).
 - Unreachable / paused: requests get 503 with a plain-English message (OFFLINE_MESSAGE); start-up retries every 30 s.
 - Live updates: any request that changed data (writeCount) -> `dataChanged(X-Tab-Id)` -> SSE to this server's browsers + pg_notify to the
   others. Browser: src/live.js; useLoad() reloads quietly on a change (skips the tab that made it).
@@ -331,12 +347,44 @@ Mechaneches on meeting rows).
   Dashboard: "Edit this week" sits right of the schedule's title (ScheduleTab editInTitle -> SheetGrid titleAction).
 - Dashboard "Print today" (Sun–Thu of this week): today's Mechaneches pages, today's passes, latest notice board (`from=dash`).
 
+## Review fixes (Dec 21, 2026 - "Mechaneches app fix list" PDF)
+- Server never stops on a bad address/cookie (`handle()` wrapper in index.js, 400 for URIError; parseCookies tolerant).
+- Supabase bridge (db.js + pg-worker.js): every question has an id, late answers are dropped; keepAlive; no answer in
+  25 s = the worker thread is replaced (its connection closes, Supabase drops the question). NO `SET statement_timeout`
+  in the worker (a SET inside an aborted transaction blocked the ROLLBACK). 5 s fail-fast after a REAL failure (fast-fail
+  answers don't extend it). exec()/multi and everything inside `withLongQueries()` (all Supabase<->SQLite copies) wait
+  120 s. A failed transaction rolls back and the next query works (tested on Supabase).
+- Backups: written as `.part` then renamed; Supabase copy inside one REPEATABLE READ READ ONLY snapshot (skipped inside a
+  transaction: `inTransaction()`); `sessions` + `uploaded_files` left out (both backends). Kept: newyear/import/supabase
+  FOREVER, newest 20, newest per day for 60 days.
+- Payroll: empty time = no time (was midnight -> 15 min/day). Days with no times = "Hours unknown" (daysNoTimes).
+  Year archive Excel now has Payroll + Days sheets (addPayrollSheets/payrollReport exported from routes/reports.js).
+- Print: the notice board asks "Printed?" after the print window; only "Yes, printed" saves the snapshot / status.
+- Completed can't be dated after today (server + date max). RSA stays RSA when re-saved. Shared `todayIso()` in api.js.
+- Template slots: same template+day+time+room = 409 confirm ("Room is already used at this time by …").
+- New week / Load template default = template of the latest prepared week (`defaultTemplateId()`), else most slots.
+- Week summary: `open` = unbooked slots, `unslotted` = active meetings with no slot (imported). "+ Add slot" never suggests Friday.
+- "Change the Mechaneches": 409 confirm if she already has a meeting at that date+time; refused for past school years.
+- Live listener: keepAlive + SELECT 1 every 30 s (else reconnect, cache off meanwhile); retry runs once per connection.
+- api.js: any POST/PUT/DELETE drops the shared in-flight GETs (a read started before a save is never reused after it).
+- UPDATE-APP: npm ci, else npm install; on install/build failure the app task is started again.
+- Modal: no close on outside click; Escape / X ask "Close this window?" if something was typed (dirty via onInput/onChange).
+- useLoad: only the newest answer counts; a failed REload keeps the screen and shows a toast.
+- data/supabase.txt OR supabase.txt.txt is read (computed once); such a file with no address STOPS the app (logged)
+  instead of starting an empty local database. Any other name (supabase-off.txt) = local data.
+- Settings hides "Other office computers" when HOST is local-only. Photos saved 10 per request. Week step kept in the
+  address (?tab=, replaceState). UPDATE-APP.bat stops if git pull fails; uses npm ci.
+
 ## Restart detection
 - `server/selfcheck.js`: if any file under server/ is newer than the running process, `/api/auth/status` returns
   `restartNeeded: true` and the UI shows a yellow "The app was updated, please restart" banner. Unknown API routes return a
   plain-English "please restart the app" message. (The user often refreshes the browser without restarting the server.)
 
 ## Testing tips
+- `npm test` runs everything (about 5 s): test/unit.test.js (times, dates, SQL translator, guessTime),
+  test/migrations.test.js (SQLite and PG migrations give the same tables/columns, RLS on every PG table, numbering),
+  test/api.test.js (starts server/index.js on a temp MECH_DATA_DIR, random port, MECH_PG_URL removed; whole flow with
+  made-up names). Add a test for every new rule. NEVER real names in tests (public repo).
 - Visual check: `scripts/screenshots.mjs` (headless Chrome over CDP; instructions at the top of the file). Never kill
   processes by name (`pkill node`) — the user may have the real app running; kill test processes by PID.
 - Use a scratch DB: `MECH_DATA_DIR=/some/tmp PORT=3999 node server/index.js`.

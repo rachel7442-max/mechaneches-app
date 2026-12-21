@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 import pg from 'pg';
 import { backend, supabaseUrl, pgSsl, get } from './db.js';
+import { clearCache, setHearingOthers } from './cache.js';
 
 const SERVER_ID = crypto.randomBytes(6).toString('hex');
 const CHANNEL = 'mech_changes';
@@ -37,21 +38,34 @@ export function startLiveUpdates(log) {
   if (backend !== 'supabase') return;
   let wait = 2000;
   const connect = async () => {
-    const c = new pg.Client({ connectionString: supabaseUrl(), ssl: pgSsl(), connectionTimeoutMillis: 15000 });
+    const c = new pg.Client({ connectionString: supabaseUrl(), ssl: pgSsl(), connectionTimeoutMillis: 15000, keepAlive: true });
+    let gone = false;
     const retry = () => {
+      if (gone) return; // error, end and the health check can all notice the same lost connection: reconnect once
+      gone = true;
       if (listener === c) listener = null;
+      setHearingOthers(false); // can't hear the other computers: don't answer screens from memory
       c.removeAllListeners('error'); c.on('error', () => {}); c.end().catch(() => {});
       setTimeout(connect, wait); wait = Math.min(wait * 2, 60000);
     };
     c.on('error', retry);
     c.on('notification', msg => {
-      try { const d = JSON.parse(msg.payload); if (d.server !== SERVER_ID) broadcast({ tab: d.tab }); } catch { /* ignore */ }
+      try { const d = JSON.parse(msg.payload); if (d.server !== SERVER_ID) { clearCache(); broadcast({ tab: d.tab }); } } catch { /* ignore */ }
     });
     try {
       await c.connect();
       await c.query(`LISTEN ${CHANNEL}`);
       if (wait > 2000) broadcast({ tab: '' });   // reconnected: we may have missed changes, so refresh the screens
       listener = c; wait = 2000;
+      setHearingOthers(true);
+      // A connection can die without telling us (e.g. the network dropped it): check it every 30 s, else reconnect -
+      // until then screens are not answered from memory (cache.js), so nobody sees old data.
+      const health = setInterval(async () => {
+        if (listener !== c) { clearInterval(health); return; }
+        const ok = await Promise.race([c.query('SELECT 1').then(() => true, () => false), new Promise(r => setTimeout(() => r(false), 10000))]);
+        if (!ok && listener === c) { clearInterval(health); retry(); }
+      }, 30000);
+      health.unref();
       c.on('end', () => { if (listener === c) retry(); });
     } catch (e) {
       if (wait === 2000) log(`Live updates between computers are not connected yet: ${e.message}`);

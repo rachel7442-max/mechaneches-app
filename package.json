@@ -11,6 +11,7 @@
     "start": "node server/index.js",
     "dev": "node scripts/dev.js",
     "build": "vite build",
+    "test": "node --test \"test/*.test.js\"",
     "setup": "npm install && npm run build"
   },
   "dependencies": {

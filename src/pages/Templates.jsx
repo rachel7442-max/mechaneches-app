@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import Icon from '../components/Icon.jsx';
-import { api, DAYS, SCHOOL_DAYS, formatTime, shortTime, shortRoom } from '../api.js';
+import { api, withConfirm, DAYS, SCHOOL_DAYS, formatTime, shortTime, shortRoom } from '../api.js';
 import { useLoad, Modal, ErrorBox, Loading, useForm, usePeriodTime, useSaver, toast } from '../components/ui.jsx';
 
 /** Same rule as the server: "1:10" without AM/PM means 1:10 PM (hours 1-6 are afternoon). */
@@ -103,7 +103,7 @@ export default function Templates() {
 function firstEmptyOrSunday(slots) {
   if (!slots.length) return 0;
   const last = Math.max(...slots.map(s => s.day));
-  return last < 5 ? last + 1 : 0;
+  return last < 4 ? last + 1 : 0; // Sunday..Thursday only (no meetings on Friday)
 }
 
 /** Slots of one day grouped by Mechaneches (like the hang-up sheet): groups ordered by their first time. */
@@ -179,7 +179,7 @@ function SlotForm({ slot, slots = [], templateId, mechanchos, rooms, onClose, on
   const submit = async e => {
     e?.preventDefault();
     const body = { ...form, day: Number(form.day), mechanechesId: form.mechanechesId || null, roomId: form.roomId || null };
-    const ok = await save(() => isNew ? api.post(`/api/templates/${templateId}/slots`, body) : api.put(`/api/slots/${slot.id}`, body));
+    const ok = await save(() => withConfirm(force => isNew ? api.post(`/api/templates/${templateId}/slots`, { ...body, force }) : api.put(`/api/slots/${slot.id}`, { ...body, force }), 'Save anyway?'));
     if (ok) { toast(isNew ? 'Slot added' : 'Slot saved'); onSaved(); }
   };
   const preview = form.time ? previewTime(form.time) : null;

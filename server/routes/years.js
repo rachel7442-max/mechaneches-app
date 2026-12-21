@@ -103,6 +103,7 @@ export default function register(r) {
       const old = 'SELECT id FROM weeks WHERE week_start < ?';
       const meetingsDeleted = run(`DELETE FROM meetings WHERE meeting_date < ? OR week_id IN (${old})`, start, start).changes;
       run(`DELETE FROM week_publications WHERE week_id IN (${old})`, start);
+      run(`DELETE FROM change_log WHERE week_id IN (${old}) OR meeting_date < ?`, start, start);
       run(`DELETE FROM week_slots WHERE week_id IN (${old})`, start);
       const weeksDeleted = run('DELETE FROM weeks WHERE week_start < ?', start).changes;
       for (const s of fresh.toDelete) run('DELETE FROM students WHERE id = ?', s.id);

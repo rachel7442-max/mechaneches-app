@@ -11,6 +11,7 @@ import { uploadLocalDataIfNeeded, startKeepAwake } from './supabase.js';
 import { openEventStream, dataChanged, startLiveUpdates } from './live.js';
 import { Router, HttpError, readBody, sendJson, parseCookies, serveStatic } from './http.js';
 import { COOKIE, sessionUser } from './auth.js';
+import { cacheable, cached, remember, clearCache } from './cache.js';
 import authRoutes from './routes/auth.js';
 import dataRoutes, { registerDeletes } from './routes/data.js';
 import templateRoutes from './routes/templates.js';
@@ -27,7 +28,9 @@ const HOST = process.env.HOST || '0.0.0.0'; // all network cards = reachable fro
 // ---------- logging (console + data/logs/server.log) ----------
 const LOG_FILE = path.join(LOG_DIR, 'server.log');
 export function log(msg) {
-  const line = `[${new Date().toLocaleString()}] ${msg}`;
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  // local time, always the same layout (the System health box reads it back)
+  const line = `[${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}] ${msg}`;
   console.log(line);
   try {
     if (fs.existsSync(LOG_FILE) && fs.statSync(LOG_FILE).size > 5 * 1024 * 1024) fs.renameSync(LOG_FILE, LOG_FILE + '.old');
@@ -68,9 +71,19 @@ reportRoutes(router);
 photoRoutes(router);
 router.get('/api/events', () => {}); // live updates (handled above)
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://localhost');
-  const pathname = url.pathname;
+const server = http.createServer((req, res) => {
+  // Nothing a browser sends (e.g. a broken address like "/%") may stop the app: any surprise = an error answer.
+  handle(req, res).catch(err => {
+    log(`ERROR ${req.method} ${req.url}: ${err.stack || err}`);
+    if (!res.headersSent) { res.writeHead(err instanceof URIError ? 400 : 500); res.end(); }
+  });
+});
+
+async function handle(req, res) {
+  let url, pathname;
+  try { url = new URL(req.url, 'http://localhost'); pathname = decodeURIComponent(url.pathname); }
+  catch { res.writeHead(400); res.end('Bad request'); return; }
+  pathname = url.pathname;
 
   if (!pathname.startsWith('/api/')) {
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); res.end(); return; }
@@ -102,23 +115,39 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/events') { openEventStream(req, res); return; }
 
+    // Nothing changed since this screen's data was last read: answer from memory (no trip to Supabase).
+    const cacheKey = cacheable(req.method, pathname) ? url.pathname + url.search : null;
+    const hit = cacheKey && cached(cacheKey);
+    if (hit) {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(hit);
+      return;
+    }
+
     const writesBefore = writeCount(), queriesBefore = queryCount(), started = Date.now();
     const result = await route.handler({
       req, res, body, user, token, params: route.params, query: url.searchParams,
       setHeader: (k, v) => { headers[k] = v; },
     });
-    if (!res.headersSent) sendJson(res, 200, result ?? { ok: true }, headers);
+    const changed = writeCount() !== writesBefore;
+    if (changed) clearCache(); // before answering, so the next screen load already sees the change
+    if (!res.headersSent) {
+      const json = JSON.stringify(result ?? { ok: true });
+      if (cacheKey && !changed) remember(cacheKey, json);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
+      res.end(json);
+    }
     if (process.env.MECH_DEBUG_SQL) log(`${req.method} ${pathname}: ${queryCount() - queriesBefore} queries, ${Date.now() - started} ms`);
     // Something was saved: tell the other open screens (logging in/out doesn't count).
-    if (writeCount() !== writesBefore && !pathname.startsWith('/api/auth/')) dataChanged(req.headers['x-tab-id']);
+    if (changed && !pathname.startsWith('/api/auth/')) dataChanged(req.headers['x-tab-id']);
   } catch (err) {
-    const status = err instanceof HttpError ? err.status : 500;
+    const status = err instanceof HttpError ? err.status : err instanceof URIError ? 400 : 500;
     if (status === 500) log(`ERROR ${req.method} ${pathname}: ${err.stack || err}`);
     if (!res.headersSent) {
       sendJson(res, status, { error: status === 500 ? 'Something went wrong on the server. Please try again.' : err.message, ...(err.details || {}) }, headers);
     }
   }
-});
+}
 
 server.on('error', err => {
   if (err.code === 'EADDRINUSE') {

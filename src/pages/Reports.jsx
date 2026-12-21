@@ -1,22 +1,21 @@
 import React, { useState } from 'react';
-import { api, addDays, dayOf, shortDate, formatTime, STATUS, RS_REASONS, DAYS } from '../api.js';
+import { todayIso, api, addDays, dayOf, shortDate, formatTime, STATUS, RS_REASONS, DAYS } from '../api.js';
 const DAYS_SHORT = DAYS.map(d => d.slice(0, 3));
 import { useLoad, ErrorBox, Loading, toast } from '../components/ui.jsx';
 import Icon from '../components/Icon.jsx';
 
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const TODAY = iso(new Date());
 
 /** Date presets -> [from, to] */
 function presetRange(p, yearStart) {
   const t = new Date(), y = t.getFullYear(), m = t.getMonth();
-  const sunday = addDays(TODAY, -dayOf(TODAY));
+  const sunday = addDays(todayIso(), -dayOf(todayIso()));
   switch (p) {
     case 'week': return [sunday, addDays(sunday, 6)];
     case 'lastweek': return [addDays(sunday, -7), addDays(sunday, -1)];
     case 'month': return [iso(new Date(y, m, 1)), iso(new Date(y, m + 1, 0))];
     case 'lastmonth': return [iso(new Date(y, m - 1, 1)), iso(new Date(y, m, 0))];
-    case 'year': return [yearStart, TODAY];
+    case 'year': return [yearStart, todayIso()];
     default: return null;
   }
 }
@@ -27,7 +26,7 @@ export default function Reports() {
   const { data: stData } = useLoad('/api/students');
   const [kind, setKind] = useState('payroll');
   const [preset, setPreset] = useState('month');
-  const [custom, setCustom] = useState([addDays(TODAY, -30), TODAY]);
+  const [custom, setCustom] = useState([addDays(todayIso(), -30), todayIso()]);
   const [mech, setMech] = useState('');
   const [student, setStudent] = useState('');
   const [status, setStatus] = useState('all');
@@ -98,7 +97,7 @@ function Payroll({ url }) {
         <div className="card tight payroll-card" key={p.id ?? p.name}>
           <div className="payroll-head">
             <span className="payroll-name">{p.name}</span>
-            <span>{dur(p.minutes)} · came {p.daysWorked} day{p.daysWorked === 1 ? '' : 's'}{p.daysAbsent ? <span className="pay-absent"> · didn't come {p.daysAbsent} day{p.daysAbsent === 1 ? '' : 's'}</span> : null}</span>
+            <span>{dur(p.minutes)} · came {p.daysWorked} day{p.daysWorked === 1 ? '' : 's'}{p.daysAbsent ? <span className="pay-absent"> · didn't come {p.daysAbsent} day{p.daysAbsent === 1 ? '' : 's'}</span> : null}{p.daysNoTimes ? <span className="muted"> · hours unknown {p.daysNoTimes} day{p.daysNoTimes === 1 ? '' : 's'}</span> : null}</span>
           </div>
           <table className="payroll-table">
             <thead><tr><th>Date</th><th>Time</th><th>Total</th><th>Meetings</th></tr></thead>
@@ -106,7 +105,7 @@ function Payroll({ url }) {
               <tr key={d.date} className={d.absent ? 'pay-absent-row' : ''}>
                 <td className="nowrap">{DAYS_SHORT[dayOf(d.date)]} {shortDate(d.date)}</td>
                 <td className="nowrap">{d.start ? `${formatTime(d.start)} – ${formatTime(d.end)}` : ''}</td>
-                <td className="nowrap">{d.absent ? <span className="pay-absent">Didn't come</span> : dur(d.minutes)}</td>
+                <td className="nowrap">{d.absent ? <span className="pay-absent">Didn't come</span> : d.noTimes ? <span className="muted" title="These meetings have no time (imported from Excel)">Hours unknown</span> : dur(d.minutes)}</td>
                 <td>{d.meetings.map(m => <PayMeeting key={m.id} m={m} />)}</td>
               </tr>
             ))}</tbody>

@@ -1,15 +1,16 @@
 // Supabase helpers: copy the data between a SQLite file and Supabase (first switch-over, backups, restore)
 // and keep the free Supabase project awake.
 import fs from 'node:fs';
-import { all, get, run, exec, transaction, backend, openSqlite, applySqliteMigrations } from './db.js';
+import { all, get, run, exec, transaction, inTransaction, withLongQueries, backend, openSqlite, applySqliteMigrations } from './db.js';
 import { DB_FILE } from './paths.js';
 
 // In an order that respects the links between tables (a meeting needs its week, girl, etc. first).
 export const TABLES = ['users', 'sessions', 'mechanchos', 'rooms', 'students', 'student_photos', 'availability_templates', 'template_slots',
-  'weeks', 'week_slots', 'school_years', 'meetings', 'week_publications', 'notes', 'app_settings', 'uploaded_files', 'year_archives'];
+  'weeks', 'week_slots', 'school_years', 'meetings', 'week_publications', 'notes', 'app_settings', 'uploaded_files', 'year_archives', 'change_log'];
 const NO_ID = new Set(['sessions', 'app_settings', 'student_photos', 'uploaded_files']);
-// Not in the daily backups (they would make each of the 60 copies several MB bigger; the office has the originals).
-const NOT_IN_BACKUP = new Set(['uploaded_files']);
+// Not in the backups: uploaded files (they would make each copy several MB bigger; the office has the originals) and
+// login sessions (a backup copied to a USB stick must not hold anyone's live login).
+export const NOT_IN_BACKUP = new Set(['uploaded_files', 'sessions']);
 
 const pgColumns = table => all(`SELECT column_name AS name FROM information_schema.columns
   WHERE table_schema = 'public' AND table_name = ? ORDER BY ordinal_position`, table).map(r => r.name);
@@ -20,7 +21,8 @@ export function supabaseIsEmpty() {
 }
 
 /** Copy everything from a SQLite file into Supabase. replace: empty Supabase first. Returns rows copied per table. */
-export function copySqliteToSupabase(file, { replace = false } = {}) {
+export function copySqliteToSupabase(file, opts = {}) { return withLongQueries(() => copyUp(file, opts)); }
+function copyUp(file, { replace = false } = {}) {
   if (backend !== 'supabase') throw new Error('Supabase is not switched on (data/supabase.txt).');
   const src = openSqlite(file, { readOnly: true });
   const counts = {};
@@ -50,13 +52,18 @@ export function copySqliteToSupabase(file, { replace = false } = {}) {
 }
 
 /** Write a complete copy of the Supabase data into a new SQLite file (a backup that also works on its own). */
-export function copySupabaseToSqlite(target) {
+export function copySupabaseToSqlite(target) { return withLongQueries(() => copyDown(target)); }
+function copyDown(target) {
   const dst = openSqlite(target);
   try {
     dst.exec('PRAGMA journal_mode = DELETE'); // one self-contained file
     applySqliteMigrations(dst);
     dst.exec('PRAGMA foreign_keys = OFF');
     dst.exec('BEGIN');
+    // One snapshot of Supabase for all tables, so a change made by someone during the copy can't half-appear in it.
+    const snap = !inTransaction();
+    if (snap) exec('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    try {
     for (const table of TABLES.filter(t => !NOT_IN_BACKUP.has(t))) {
       const dstCols = new Set(dst.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name));
       const rows = all(`SELECT * FROM ${table}`);
@@ -66,6 +73,7 @@ export function copySupabaseToSqlite(target) {
       const ins = dst.prepare(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`);
       for (const r of rows) ins.run(...cols.map(c => r[c]));
     }
+    } finally { if (snap) try { exec('COMMIT'); } catch { /* connection lost: nothing to undo, it only read */ } }
     dst.exec('COMMIT');
     dst.exec('PRAGMA foreign_keys = ON');
   } finally { dst.close(); }

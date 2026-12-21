@@ -3,7 +3,9 @@ import { TAB_ID } from './live.js';
 let onUnauthorized = () => {};
 export function setUnauthorizedHandler(fn) { onUnauthorized = fn; }
 
+const pending = new Map(); // GET url -> the request in flight (see getOnce)
 async function request(method, url, body, { raw = false } = {}) {
+  if (method !== 'GET') pending.clear(); // a read that started before this save must not be handed out after it
   const opts = { method, headers: { 'X-Requested-With': 'mechaneches', 'X-Tab-Id': TAB_ID }, credentials: 'same-origin' };
   if (raw) { opts.body = body; opts.headers['Content-Type'] = 'application/octet-stream'; }
   else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers['Content-Type'] = 'application/json'; }
@@ -34,8 +36,14 @@ export async function withConfirm(fn, question = 'Do you want to go ahead anyway
   }
 }
 
+// Several parts of one screen often ask for the same list at the same moment (e.g. the Mechanchos): one request serves all.
+function getOnce(url) {
+  if (!pending.has(url)) pending.set(url, request('GET', url).finally(() => pending.delete(url)));
+  return pending.get(url);
+}
+
 export const api = {
-  get: url => request('GET', url),
+  get: url => getOnce(url),
   post: (url, body = {}) => request('POST', url, body),
   put: (url, body = {}) => request('PUT', url, body),
   del: url => request('DELETE', url),
@@ -91,6 +99,11 @@ export function formatDateTime(iso) {
 // ---- calendar dates ('YYYY-MM-DD') ----
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const d0 = s => new Date(`${s}T00:00:00Z`);
+/** Today on this computer (local time), 'YYYY-MM-DD'. Call it each time (a screen can stay open past midnight). */
+export function todayIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 export const addDays = (s, n) => { const d = d0(s); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const ordinal = n => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th');
 /** '2026-11-29' -> 'Nov 29' */

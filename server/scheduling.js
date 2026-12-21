@@ -2,7 +2,7 @@
 import { all, get, run } from './db.js';
 import { bad, notFound, HttpError } from './http.js';
 import { DAYS, formatTime } from './util.js';
-import { addDays, sundayOf, dayOfWeek } from './dates.js';
+import { addDays, sundayOf, dayOfWeek, today, isIsoDate } from './dates.js';
 import { currentYearStart } from './years.js';
 
 export const STATUS_LABEL = { scheduled: 'Scheduled', completed: 'Completed', rs: 'RS', rsa: 'RSA' };
@@ -39,6 +39,14 @@ export function attachMeetings(weekId) {
     if (slot) { run('UPDATE meetings SET week_slot_id = ? WHERE id = ?', slot.id, m.id); n++; }
   }
   return n;
+}
+
+/** The template to offer for a new week: the one the latest prepared week used, else the one with the most slots. */
+export function defaultTemplateId() {
+  return get(`SELECT template_id AS id FROM weeks WHERE template_id IS NOT NULL
+      AND template_id IN (SELECT id FROM availability_templates) ORDER BY week_start DESC, id DESC LIMIT 1`)?.id
+    ?? get('SELECT t.id FROM availability_templates t ORDER BY (SELECT COUNT(*) FROM template_slots s WHERE s.template_id = t.id) DESC, t.id LIMIT 1')?.id
+    ?? null;
 }
 
 /** Open a week: create it (or fill an imported week) with the template's availability. dayTemplates: {dayIndex: templateId} */
@@ -106,6 +114,7 @@ const COUNT_COLS = `
       (SELECT COUNT(*) FROM meetings WHERE week_id = w.id AND status = 'scheduled') AS scheduled,
       (SELECT COUNT(*) FROM week_slots ws WHERE ws.week_id = w.id AND ws.is_removed = 0
          AND NOT EXISTS (SELECT 1 FROM meetings m WHERE m.week_slot_id = ws.id)) AS open,
+      (SELECT COUNT(*) FROM meetings m WHERE m.week_id = w.id AND m.week_slot_id IS NULL AND m.status IN ('scheduled', 'completed')) AS unslotted,
       COALESCE((SELECT name FROM availability_templates t WHERE t.id = w.template_id), '') AS "templateName"`;
 const WEEK_COUNTS = `SELECT w.id, ${COUNT_COLS} FROM weeks w`;
 
@@ -113,7 +122,7 @@ function summarize(week, c) {
   return {
     id: week.id, weekStart: week.week_start, weekEnd: addDays(week.week_start, 5), status: week.status, source: week.source,
     title: week.title, notes: week.notes, templateId: week.template_id,
-    templateName: c.templateName, slots: c.slots, meetings: c.meetings, completed: c.completed, rs: c.rs, scheduled: c.scheduled, open: c.open,
+    templateName: c.templateName, slots: c.slots, meetings: c.meetings, completed: c.completed, rs: c.rs, scheduled: c.scheduled, open: c.open, unslotted: c.unslotted,
   };
 }
 
@@ -315,15 +324,18 @@ export function removeMeeting(meetingId) {
 /** Simple status marking: Scheduled / Completed (+actual date) / RS (+reason). */
 export function setMeetingStatus(meetingId, { status, actualDate, rsReason, rsNote }) {
   const m = requireMeeting(meetingId);
-  if (!['scheduled', 'completed', 'rs'].includes(status)) throw bad('Unknown status.');
+  if (!['scheduled', 'completed', 'rs', 'rsa'].includes(status)) throw bad('Unknown status.');
   if (status === 'completed') {
+    const when = actualDate || m.meeting_date;
+    if (!isIsoDate(when)) throw bad('Please choose the date it happened.');
+    if (when > today()) throw bad("This date hasn't come yet. A meeting can be marked Completed on the day it happens or later.");
     run(`UPDATE meetings SET status = 'completed', actual_date = ?, rs_reason = '', rs_note = '', updated_at = datetime('now') WHERE id = ?`,
-      actualDate || m.meeting_date, m.id);
-  } else if (status === 'rs') {
+      when, m.id);
+  } else if (status === 'rs' || status === 'rsa') { // rsa (from the Excel history) stays rsa when only the note is changed
     if (!['student_absent', 'mechaneches_absent', 'other'].includes(rsReason)) throw bad('Please choose the reason for the RS.');
     if (rsReason === 'other' && !String(rsNote || '').trim()) throw bad('Please write the reason.');
-    run(`UPDATE meetings SET status = 'rs', actual_date = NULL, rs_reason = ?, rs_note = ?, updated_at = datetime('now') WHERE id = ?`,
-      rsReason, String(rsNote || '').trim(), m.id);
+    run(`UPDATE meetings SET status = ?, actual_date = NULL, rs_reason = ?, rs_note = ?, updated_at = datetime('now') WHERE id = ?`,
+      status, rsReason, String(rsNote || '').trim(), m.id);
   } else {
     run(`UPDATE meetings SET status = 'scheduled', actual_date = NULL, rs_reason = '', rs_note = '', updated_at = datetime('now') WHERE id = ?`, m.id);
   }

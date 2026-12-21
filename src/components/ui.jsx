@@ -3,58 +3,83 @@ import { createPortal } from 'react-dom';
 import { api, guessTime } from '../api.js';
 import { onDataChange } from '../live.js';
 
-/** Load data from the server; reloads when the window regains focus so several staff see each other's changes. */
+/**
+ * Load data from the server; reloads when the window regains focus or someone saved a change, so several staff see
+ * each other's changes. Only the newest answer counts (a slow older one can't overwrite it). If a REload fails (a short
+ * network hiccup), the screen keeps what it shows and a small message appears, instead of the page turning into an error.
+ */
 export function useLoad(url) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const latest = useRef(0);
+  const hasData = useRef(false);
   const reload = useCallback(async () => {
     if (!url) return;
-    try { setData(await api.get(url)); setError(''); }
-    catch (e) { setError(e.message); }
+    const n = ++latest.current;
+    try {
+      const d = await api.get(url);
+      if (n !== latest.current) return; // a newer request was sent meanwhile
+      hasData.current = true; setData(d); setError('');
+    } catch (e) {
+      if (n !== latest.current) return;
+      if (hasData.current) toast(`Couldn't refresh: ${e.message}`);
+      else setError(e.message);
+    }
   }, [url]);
   useEffect(() => {
+    hasData.current = false;
     reload();
     const onFocus = () => reload();
     window.addEventListener('focus', onFocus);
     const stopLive = onDataChange(reload); // someone saved a change (here or on another computer)
-    return () => { window.removeEventListener('focus', onFocus); stopLive(); };
+    return () => { window.removeEventListener('focus', onFocus); stopLive(); latest.current++; };
   }, [reload]);
   return { data, error, reload, setData };
 }
 
+/**
+ * A window. It closes only with its own buttons or Escape - not by clicking beside it. If something was typed or chosen
+ * in it, Escape and the X ask first, so work isn't lost by accident.
+ */
 export function Modal({ title, onClose, children, footer, wide }) {
   const ref = useRef(null);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
+  const dirty = useRef(false);
+  const [asking, setAsking] = useState(false);
+  const tryClose = useRef(null);
+  tryClose.current = () => { if (dirty.current) setAsking(true); else onClose(); };
   useEffect(() => {
     const onKey = e => {
       if (e.key !== 'Escape') return;
       const backs = document.querySelectorAll('.modal-back'); // a window opened on top of this one closes first
-      if (backs[backs.length - 1] === ref.current?.parentElement) closeRef.current();
+      if (backs[backs.length - 1] === ref.current?.parentElement) tryClose.current();
     };
     document.addEventListener('keydown', onKey);
     ref.current?.querySelector('input, select, textarea')?.focus(); // only when the dialog opens
     return () => document.removeEventListener('keydown', onKey);
   }, []);
+  const changed = e => { if (e.target.closest('.modal-body')) dirty.current = true; };
   return (
-    <div className="modal-back" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`modal${wide ? ' wide' : ''}${wide === 'xl' ? ' xl' : ''}`} ref={ref} role="dialog" aria-modal="true" aria-label={title}>
+    <div className="modal-back">
+      <div className={`modal${wide ? ' wide' : ''}${wide === 'xl' ? ' xl' : ''}`} ref={ref} role="dialog" aria-modal="true" aria-label={title}
+        onInput={changed} onChange={changed}>
         <div className="modal-head">
           <h2>{title}</h2>
-          <button className="close-x" onClick={onClose} aria-label="Close"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+          <button className="close-x" onClick={() => tryClose.current()} aria-label="Close"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
         </div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
+      {asking && <ConfirmDialog title="Close this window?" text="What you typed here will not be saved." okLabel="Close without saving"
+        cancelLabel="Keep editing" onOk={() => { setAsking(false); onClose(); }} onCancel={() => setAsking(false)} />}
     </div>
   );
 }
 
 /** "Are you sure?" window, shown on top of everything (also on top of another window). */
-export function ConfirmDialog({ title = 'Are you sure?', text, okLabel = 'Yes', onOk, onCancel, danger = true }) {
+export function ConfirmDialog({ title = 'Are you sure?', text, okLabel = 'Yes', cancelLabel = 'Cancel', onOk, onCancel, danger = true }) {
   return createPortal(
     <Modal title={title} onClose={onCancel}
-      footer={<div className="right"><button onClick={onCancel}>Cancel</button>
+      footer={<div className="right"><button onClick={onCancel}>{cancelLabel}</button>
         <button className={danger ? 'danger' : 'primary'} onClick={onOk} autoFocus>{okLabel}</button></div>}>
       <p style={{ margin: 0 }}>{text}</p>
     </Modal>, document.body);

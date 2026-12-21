@@ -1,7 +1,7 @@
 // Stage 4: printable documents (own page, no sidebar). Route: #/print/<weekId>/<board|passes|mechanchos>?options
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { api, DAYS, SCHOOL_DAYS, addDays, dayOf, shortTime, formatTime, weekRange, longDate, sheetDayLabel, formatDateTime, RS_REASONS } from '../api.js';
-import { useLoad, ErrorBox, Loading } from '../components/ui.jsx';
+import { useLoad, ErrorBox, Loading, ConfirmDialog, toast } from '../components/ui.jsx';
 import SheetGrid, { groupRows } from '../components/SheetGrid.jsx';
 import Icon from '../components/Icon.jsx';
 import SchoolLogo from '../components/SchoolLogo.jsx';
@@ -26,6 +26,12 @@ export default function PrintPage({ weekId, doc }) {
   const [stored, setPaper] = useState(() => { try { return localStorage.getItem(paperKey) || 'A4'; } catch { return 'A4'; } });
   const paper = PAPER[stored] && (doc === 'board' || stored !== 'B4') ? stored : 'A4';
   const choosePaper = p => { setPaper(p); try { localStorage.setItem(paperKey, p); } catch { /* ignore */ } };
+  const [askPosted, setAskPosted] = useState(false);
+  const posted = async () => {
+    setAskPosted(false);
+    try { await api.post(`/api/weeks/${weekId}/publish`); toast('Saved as printed'); }
+    catch (e) { toast(`Not saved: ${e.message}`); }
+  };
 
   if (error) return <div className="print-shell"><ErrorBox error={error} /></div>;
   if (!data) return <div className="print-shell"><Loading /></div>;
@@ -48,11 +54,14 @@ export default function PrintPage({ weekId, doc }) {
         </label>
         <button className="primary" onClick={() => {
           window.print();
-          // Printing the notice board = this is what is posted. Remember it, so later changes can be highlighted.
-          if (doc === 'board') api.post(`/api/weeks/${weekId}/publish`).catch(() => {});
+          // The notice board that is POSTED is remembered, so later changes can be highlighted. The print window can't
+          // tell us whether it was printed or cancelled, so ask (a cancelled print must not mark the week Printed).
+          if (doc === 'board') setAskPosted(true);
         }}><Icon name="print" size={18} /> Print / Save as PDF</button>
       </div>
       
+      {askPosted && <ConfirmDialog title="Printed?" text="Did you print it (to put it up)?" okLabel="Yes, printed" cancelLabel="No"
+        danger={false} onOk={posted} onCancel={() => setAskPosted(false)} />}
       {doc === 'board' && <Board data={data} opts={opts} paper={paper} />}
       {doc === 'passes' && <Passes data={data} opts={opts} paper={paper} />}
       {doc === 'mechanchos' && <MechSchedules data={data} opts={opts} paper={paper} />}

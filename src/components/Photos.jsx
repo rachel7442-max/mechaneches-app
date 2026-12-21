@@ -99,7 +99,7 @@ export function PhotosForm({ onClose, onSaved }) {
   const submit = async () => {
     if (twice.size) { setError('The same girl is chosen for two pictures. Please fix the red ones.'); return; }
     const ok = await save(async () => {
-      const N = 30;   // ~20 KB each after shrinking -> well under the 1 MB request limit
+      const N = 10;   // ~20-30 KB each after shrinking -> well under the 1 MB request limit (30 could go over)
       for (let k = 0; k < chosen.length; k += N) {
         setProgress(`${Math.min(k + N, chosen.length)} / ${chosen.length}`);
         const photos = await Promise.all(chosen.slice(k, k + N).map(async x =>

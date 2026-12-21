@@ -40,10 +40,11 @@ function meetingsReport(query) {
  * Only days up to today. Each meeting can have an explanation (payroll_note).
  */
 const EXTRA_MIN = 15;
-const toMin = t => { const [h, m] = String(t || '').split(':').map(Number); return Number.isFinite(h) ? h * 60 + (m || 0) : null; };
+// An empty time (meetings imported from Excel have none) is NO time - not midnight.
+const toMin = t => { if (!t || !String(t).includes(':')) return null; const [h, m] = String(t).split(':').map(Number); return Number.isFinite(h) ? h * 60 + (m || 0) : null; };
 const hhmm = n => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
 
-function payrollReport(query) {
+export function payrollReport(query) {
   const { from, to } = range(query);
   const last = to < today() ? to : today();
   const mech = Number(query.get('mechanechesId')) || null;
@@ -56,7 +57,7 @@ function payrollReport(query) {
   const people = new Map();
   for (const r of rows) {
     const k = r.mechId ?? r.name;
-    if (!people.has(k)) people.set(k, { id: r.mechId, name: r.name || '(no name)', minutes: 0, daysWorked: 0, daysAbsent: 0, days: [] });
+    if (!people.has(k)) people.set(k, { id: r.mechId, name: r.name || '(no name)', minutes: 0, daysWorked: 0, daysAbsent: 0, daysNoTimes: 0, days: [] });
     const p = people.get(k);
     let day = p.days[p.days.length - 1];
     if (!day || day.date !== r.date) p.days.push(day = { date: r.date, meetings: [] });
@@ -69,20 +70,52 @@ function payrollReport(query) {
       d.start = times.length ? hhmm(Math.min(...times)) : '';
       d.end = times.length ? hhmm(Math.max(...times) + EXTRA_MIN) : '';
       d.absent = d.meetings.every(m => m.herFault);
+      d.noTimes = !times.length && !d.absent; // e.g. imported from Excel: the hours are unknown
+      d.someNoTimes = times.length > 0 && times.length < d.meetings.length;
       d.minutes = !times.length || d.absent ? 0 : Math.max(...times) + EXTRA_MIN - Math.min(...times);
       d.missed = d.meetings.filter(m => m.herFault).length;
       d.unmarked = d.meetings.filter(m => m.status === 'scheduled').length;
       p.minutes += d.minutes;
       if (d.absent) p.daysAbsent++; else p.daysWorked++;
+      if (d.noTimes) p.daysNoTimes++;
     }
   }
   const list = [...people.values()].sort((a, b) => a.name.localeCompare(b.name));
-  return { from, to, last, extraMinutes: EXTRA_MIN, totalMinutes: list.reduce((n, p) => n + p.minutes, 0), people: list };
+  return { from, to, last, extraMinutes: EXTRA_MIN, totalMinutes: list.reduce((n, p) => n + p.minutes, 0),
+    daysNoTimes: list.reduce((n, p) => n + p.daysNoTimes, 0), people: list };
 }
 
 const duration = n => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
 
 const asDate = s => (s ? new Date(`${s}T00:00:00Z`) : null);
+
+/** The two payroll sheets (totals + days) - also in the end-of-year archive, because the year's meetings are deleted. */
+export function addPayrollSheets(wb, p) {
+  const sum = addSheet(wb, 'Payroll', [
+    { header: 'Mechaneches', key: 'name', width: 26 }, { header: 'Days', key: 'days', width: 8 },
+    { header: 'Time (h:mm)', key: 'time', width: 13 }, { header: 'Hours', key: 'hours', width: 9 }, { header: "Didn't come (days)", key: 'absent', width: 18 },
+    { header: 'Days with hours unknown', key: 'unknown', width: 22 },
+  ], [...p.people.map(x => ({ name: x.name, days: x.daysWorked, time: duration(x.minutes), hours: Math.round(x.minutes / 6) / 10, absent: x.daysAbsent || '', unknown: x.daysNoTimes || '' })),
+    { name: 'Total', time: duration(p.totalMinutes), hours: Math.round(p.totalMinutes / 6) / 10 }]);
+  sum.lastRow.font = { bold: true };
+  const ws = addSheet(wb, 'Days', [
+    { header: 'Mechaneches', key: 'name', width: 24 }, { header: 'Date', key: 'date', width: 13 },
+    { header: 'From', key: 'from', width: 8 }, { header: 'To', key: 'to', width: 8 }, { header: 'Time (h:mm)', key: 'time', width: 12 },
+    { header: 'Hours', key: 'hours', width: 8 }, { header: 'Remarks', key: 'remarks', width: 70 },
+  ], p.people.flatMap(x => x.days.map(d => ({
+    name: x.name, date: asDate(d.date), from: d.start, to: d.end, time: d.absent || d.noTimes ? '' : duration(d.minutes), hours: d.absent || d.noTimes ? '' : Math.round(d.minutes / 6) / 10,
+    remarks: [
+      d.noTimes ? 'Hours unknown (no meeting times - imported from Excel)' : '',
+      d.someNoTimes ? 'Some meetings have no time - hours may be short' : '',
+      d.absent ? `Didn't come (was supposed to be there ${d.start}-${d.end})` : '',
+      ...(d.absent ? [] : d.meetings.filter(m => m.herFault).map(m => `${m.time} ${m.studentName}: didn't happen (Mechaneches absent)`)),
+      d.unmarked ? `${d.unmarked} not marked yet` : '',
+      ...d.meetings.filter(m => m.note).map(m => `${m.time} ${m.studentName}: ${m.note}`),
+    ].filter(Boolean).join(' | '),
+  }))));
+  ws.getColumn('date').numFmt = 'mmm d, yyyy';
+  ws.getColumn('remarks').alignment = { wrapText: true, vertical: 'top' };
+}
 
 export default function register(r) {
   r.get('/api/reports/meetings', ({ query }) => ({ meetings: meetingsReport(query) }));
@@ -115,27 +148,7 @@ export default function register(r) {
   r.get('/api/reports/payroll.xlsx', async ({ query, res }) => {
     const p = payrollReport(query);
     const wb = new ExcelJS.Workbook();
-    const sum = addSheet(wb, 'Payroll', [
-      { header: 'Mechaneches', key: 'name', width: 26 }, { header: 'Days', key: 'days', width: 8 },
-      { header: 'Time (h:mm)', key: 'time', width: 13 }, { header: 'Hours', key: 'hours', width: 9 }, { header: "Didn't come (days)", key: 'absent', width: 18 },
-    ], [...p.people.map(x => ({ name: x.name, days: x.daysWorked, time: duration(x.minutes), hours: Math.round(x.minutes / 6) / 10, absent: x.daysAbsent || '' })),
-      { name: 'Total', time: duration(p.totalMinutes), hours: Math.round(p.totalMinutes / 6) / 10 }]);
-    sum.lastRow.font = { bold: true };
-    const ws = addSheet(wb, 'Days', [
-      { header: 'Mechaneches', key: 'name', width: 24 }, { header: 'Date', key: 'date', width: 13 },
-      { header: 'From', key: 'from', width: 8 }, { header: 'To', key: 'to', width: 8 }, { header: 'Time (h:mm)', key: 'time', width: 12 },
-      { header: 'Hours', key: 'hours', width: 8 }, { header: 'Remarks', key: 'remarks', width: 70 },
-    ], p.people.flatMap(x => x.days.map(d => ({
-      name: x.name, date: asDate(d.date), from: d.start, to: d.end, time: d.absent ? '' : duration(d.minutes), hours: d.absent ? '' : Math.round(d.minutes / 6) / 10,
-      remarks: [
-        d.absent ? `Didn't come (was supposed to be there ${d.start}-${d.end})` : '',
-        ...(d.absent ? [] : d.meetings.filter(m => m.herFault).map(m => `${m.time} ${m.studentName}: didn't happen (Mechaneches absent)`)),
-        d.unmarked ? `${d.unmarked} not marked yet` : '',
-        ...d.meetings.filter(m => m.note).map(m => `${m.time} ${m.studentName}: ${m.note}`),
-      ].filter(Boolean).join(' | '),
-    }))));
-    ws.getColumn('date').numFmt = 'mmm d, yyyy';
-    ws.getColumn('remarks').alignment = { wrapText: true, vertical: 'top' };
+    addPayrollSheets(wb, p);
     sendFile(res, Buffer.from(await wb.xlsx.writeBuffer()), `Payroll ${p.from} to ${p.to}.xlsx`);
   });
 }

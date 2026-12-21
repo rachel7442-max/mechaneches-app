@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import { RemindersBox } from '../components/Notes.jsx';
 import { PhotoBox } from '../components/Photos.jsx';
-import { api, matches, formatTime, shortDate, STATUS, RS_REASONS } from '../api.js';
+import { todayIso, api, matches, formatTime, shortDate, STATUS, RS_REASONS } from '../api.js';
 import { useLoad, Modal, ErrorBox, Loading, useForm, useSaver, toast } from '../components/ui.jsx';
 
 function hashParam(name) {
@@ -80,8 +80,7 @@ export default function Students() {
             <tbody>
               {sorted.map(s => (
                 <tr key={s.id} className="clickable" onClick={() => setEditing(s)}>
-                  <td className="tr-name">{s.lastName}, {s.firstName}
-                    {s.additionalInfo ? <> <span className="badge blue" title="Has additional information"><Icon name="lock" size={12} /></span></> : null}</td>
+                  <td className="tr-name">{s.lastName}, {s.firstName}</td>
                   <td>{s.className}</td>
                   <td className="tr-mech">{s.mechanechesName || '—'}</td>
                   <td><div className="tr-dates">{(tracker?.meetings[s.id] || []).map(m => <TrackerDate key={m.id} m={m} today={tracker.today} />)}</div></td>
@@ -235,7 +234,7 @@ export function StudentForm({ student, mechanchos, classes, onClose, onSaved }) 
   const isNew = !student.id;
   const [form, set] = useForm({
     firstName: student.firstName || '', lastName: student.lastName || '', className: student.className || '',
-    mechanechesId: student.mechanechesId ? String(student.mechanechesId) : '', additionalInfo: student.additionalInfo || '',
+    mechanechesId: student.mechanechesId ? String(student.mechanechesId) : '',
     active: isNew ? true : !!student.active,
   });
   const { busy, error, save } = useSaver();
@@ -282,12 +281,6 @@ export function StudentForm({ student, mechanchos, classes, onClose, onSaved }) 
         </div>
         {!isNew && <PhotoBox studentId={student.id} />}
         </div>
-        <div className="field sensitive">
-          <label><Icon name="lock" size={16} /> Additional information (office only)
-            <textarea value={form.additionalInfo} onChange={set('additionalInfo')} placeholder="e.g. family situation or other relevant background" />
-          </label>
-          <div className="hint">Sensitive. Only visible to logged-in office staff, never on printouts.</div>
-        </div>
         <button type="submit" hidden />
       </form>
       {!isNew && <RemindersBox showEmpty title="Notes" defaults={{ studentId: student.id }} url={`/api/notes?status=open&studentId=${student.id}`} />}
@@ -297,7 +290,6 @@ export function StudentForm({ student, mechanchos, classes, onClose, onSaved }) 
 }
 
 const fullDate = s => `${shortDate(s)}, ${s.slice(0, 4)}`;
-const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 /** Her meetings up to today (newest first) - used in the table row and in her record. */
 export function PastMeetings({ studentId }) {

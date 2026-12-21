@@ -1,13 +1,14 @@
 // Stage 2: weekly scheduling API.
 import { all, get, run, transaction } from '../db.js';
-import { bad, notFound } from '../http.js';
+import { bad, notFound, HttpError } from '../http.js';
 import { clean, requireTime, intOrNull } from '../util.js';
 import { isIsoDate, sundayOf, addDays, today } from '../dates.js';
 import { currentYearStart } from '../years.js';
 import { printData, publishWeek } from '../publishing.js';
+import { tracked, weekChanges } from '../changelog.js';
 import {
   requireWeek, requireWeekWithCounts, requireDraft, openWeek, loadDay, weekSummariesFrom, studentPriorities, attachMeetings,
-  SLOT_SELECT, MEETING_SELECT, bookMeeting, moveMeeting, changeStudent, removeMeeting, setMeetingStatus, bumpMeeting, replaceStudent,
+  SLOT_SELECT, MEETING_SELECT, bookMeeting, moveMeeting, changeStudent, removeMeeting, setMeetingStatus, bumpMeeting, replaceStudent, defaultTemplateId,
 } from '../scheduling.js';
 
 function slotBody(body) {
@@ -64,7 +65,7 @@ export default function register(r) {
     if (suggested < currentYearStart()) suggested = currentYearStart(); // new school year starts later
     while (openStarts.has(suggested)) suggested = addDays(suggested, 7);
     const templates = all('SELECT id, name FROM availability_templates ORDER BY name COLLATE NOCASE');
-    return { weeks, suggestedStart: suggested, today: today(), templates };
+    return { weeks, suggestedStart: suggested, today: today(), templates, defaultTemplateId: defaultTemplateId() };
   });
 
   r.post('/api/weeks', ({ body }) => {
@@ -103,7 +104,7 @@ export default function register(r) {
   });
 
   // ---------- week availability (changes for this week only, or also for the template) ----------
-  r.post('/api/weeks/:id/slots', ({ params, body }) => {
+  r.post('/api/weeks/:id/slots', ({ params, body, user }) => {
     const week = requireWeek(params.id);
     if (!body.lastMinute) requireDraft(week); // last-minute changes may add a slot to a finalized / published week
     const f = slotBody(body);
@@ -118,7 +119,7 @@ export default function register(r) {
       // Last-minute "add a meeting": create the slot and book the girl in one go (all or nothing).
       if (body.studentId) {
         if (!f.mech) throw bad('Please choose the Mechaneches.');
-        bookMeeting({ slotId, studentId: body.studentId, force: !!body.force, lastMinute: !!body.lastMinute });
+        tracked(user, 'Booked', null, () => bookMeeting({ slotId, studentId: body.studentId, force: !!body.force, lastMinute: !!body.lastMinute }));
       }
     });
     return weekDetail(week.id);
@@ -150,7 +151,7 @@ export default function register(r) {
   });
 
   // Change only the time, from "Edit this week" (any week status). Her booking moves with the slot; the template is not changed.
-  r.put('/api/week-slots/:id/time', ({ params, body }) => {
+  r.put('/api/week-slots/:id/time', ({ params, body, user }) => {
     const slot = requireWeekSlot(params.id);
     const time = requireTime(body.time);
     if (time === slot.start_time) return weekDetail(slot.week_id);
@@ -158,19 +159,41 @@ export default function register(r) {
       AND ws.mechaneches_id = ? AND ws.is_removed = 0 AND ws.id <> ?`, slot.week_id, slot.day_of_week, time, slot.mechaneches_id, slot.id);
     if (clash) throw bad('This Mechaneches already has a slot at that time on that day.');
     transaction(() => {
-      run(`UPDATE week_slots SET start_time = ?, is_changed = CASE WHEN is_added = 1 THEN 0 ELSE 1 END, updated_at = datetime('now') WHERE id = ?`, time, slot.id);
-      refreshMeetingFromSlot(slot.id);
+      const booked = get("SELECT id FROM meetings WHERE week_slot_id = ? AND status <> 'rs' AND status <> 'rsa'", slot.id);
+      tracked(user, 'Time changed', booked?.id, () => {
+        run(`UPDATE week_slots SET start_time = ?, is_changed = CASE WHEN is_added = 1 THEN 0 ELSE 1 END, updated_at = datetime('now') WHERE id = ?`, time, slot.id);
+        refreshMeetingFromSlot(slot.id);
+      });
     });
     return weekDetail(slot.week_id);
   });
 
   // Same for a meeting that has no slot (imported from Excel).
-  r.put('/api/meetings/:id/time', ({ params, body }) => {
+  r.put('/api/meetings/:id/time', ({ params, body, user }) => {
     const m = get('SELECT * FROM meetings WHERE id = ?', Number(params.id));
     if (!m) throw notFound('This meeting no longer exists.');
     const time = requireTime(body.time);
     if (m.week_slot_id) throw bad('Please change the time of the slot.');
-    run("UPDATE meetings SET start_time = ?, updated_at = datetime('now') WHERE id = ?", time, m.id);
+    transaction(() => tracked(user, 'Time changed', m.id, () => { run("UPDATE meetings SET start_time = ?, updated_at = datetime('now') WHERE id = ?", time, m.id); }));
+    return { ok: true };
+  });
+
+  // Who the meeting is (or was) with: e.g. another Mechaneches covered. Any week status; her own Mechaneches stays.
+  r.put('/api/meetings/:id/mechaneches', ({ params, body, user }) => {
+    const m = get('SELECT * FROM meetings WHERE id = ?', Number(params.id));
+    if (!m) throw notFound('This meeting no longer exists.');
+    const me = get('SELECT id, display_name FROM mechanchos WHERE id = ?', Number(body.mechanechesId));
+    if (!me) throw bad('Please choose the Mechaneches.');
+    if (m.meeting_date < currentYearStart()) throw bad('This meeting is from a past school year.');
+    // She already has a girl at that date and time: ask first (like every other booking).
+    const clash = m.start_time && get(`SELECT student_name FROM meetings WHERE mechaneches_id = ? AND meeting_date = ? AND start_time = ?
+      AND id <> ? AND status IN ('scheduled', 'completed') LIMIT 1`, me.id, m.meeting_date, m.start_time, m.id);
+    if (clash && !body.force) throw new HttpError(409, 'Please confirm.', { needsConfirm: true,
+      warnings: [`${me.display_name} already has ${clash.student_name} at this time.`] });
+    transaction(() => tracked(user, 'Mechaneches changed', m.id, () => {
+      run("UPDATE meetings SET mechaneches_id = ?, mechaneches_name = ?, is_request = ?, updated_at = datetime('now') WHERE id = ?",
+        me.id, me.display_name, m.assigned_mechaneches_id && m.assigned_mechaneches_id !== me.id ? 1 : 0, m.id);
+    }));
     return { ok: true };
   });
 
@@ -209,35 +232,45 @@ export default function register(r) {
   // ---------- booking ----------
   r.get('/api/weeks/:id/students', ({ params }) => ({ students: studentPriorities(requireWeek(params.id)) }));
 
-  r.post('/api/meetings', ({ body }) => {
-    const id = transaction(() => bookMeeting({ slotId: body.slotId, studentId: body.studentId, force: !!body.force, lastMinute: !!body.lastMinute }));
+  r.get('/api/weeks/:id/changes', ({ params }) => ({ changes: weekChanges(requireWeek(params.id).id) }));
+
+  r.post('/api/meetings', ({ body, user }) => {
+    const id = transaction(() => tracked(user, 'Booked', null, () => bookMeeting({ slotId: body.slotId, studentId: body.studentId, force: !!body.force, lastMinute: !!body.lastMinute })));
     return { meeting: get(MEETING_SELECT + ' WHERE m.id = ?', id) };
   });
 
-  r.put('/api/meetings/:id', ({ params, body }) => {
+  r.put('/api/meetings/:id', ({ params, body, user }) => {
     transaction(() => {
-      if (body.slotId) moveMeeting(params.id, body.slotId, !!body.force, !!body.lastMinute);
-      else if (body.studentId) changeStudent(params.id, body.studentId, !!body.force);
+      if (body.slotId) tracked(user, 'Moved', params.id, () => { moveMeeting(params.id, body.slotId, !!body.force, !!body.lastMinute); });
+      else if (body.studentId) tracked(user, 'Girl changed', params.id, () => { changeStudent(params.id, body.studentId, !!body.force); });
       else throw bad('Nothing to change.');
     });
     return { meeting: get(MEETING_SELECT + ' WHERE m.id = ?', Number(params.id)) };
   });
 
   // Last-minute changes on a finalized / published week.
-  r.post('/api/meetings/:id/bump', ({ params, body }) => {
-    transaction(() => bumpMeeting(params.id, body));
+  r.post('/api/meetings/:id/bump', ({ params, body, user }) => {
+    transaction(() => tracked(user, 'Taken off', params.id, () => { bumpMeeting(params.id, body); }));
     return { ok: true };
   });
-  r.post('/api/meetings/:id/replace', ({ params, body }) => {
-    const id = transaction(() => replaceStudent(params.id, { ...body, force: !!body.force }));
+  r.post('/api/meetings/:id/replace', ({ params, body, user }) => {
+    const id = transaction(() => {
+      let newId;
+      tracked(user, 'Taken off', params.id, () => { newId = replaceStudent(params.id, { ...body, force: !!body.force }); });
+      tracked(user, 'Booked', null, () => newId);
+      return newId;
+    });
     return { meeting: get(MEETING_SELECT + ' WHERE m.id = ?', id) };
   });
 
-  r.delete('/api/meetings/:id', ({ params }) => { removeMeeting(params.id); return { ok: true }; });
+  r.delete('/api/meetings/:id', ({ params, user }) => {
+    transaction(() => tracked(user, 'Removed', params.id, () => { removeMeeting(params.id); }));
+    return { ok: true };
+  });
 
-  r.post('/api/meetings/:id/status', ({ params, body }) => {
+  r.post('/api/meetings/:id/status', ({ params, body, user }) => {
     if (body.actualDate && !isIsoDate(body.actualDate)) throw bad('Please enter a valid date.');
-    setMeetingStatus(params.id, body);
+    transaction(() => tracked(user, 'Status', params.id, () => { setMeetingStatus(params.id, body); }));
     return { meeting: get(MEETING_SELECT + ' WHERE m.id = ?', Number(params.id)) };
   });
 

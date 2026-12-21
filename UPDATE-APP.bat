@@ -25,6 +25,14 @@ if exist ".git\" (
   if not errorlevel 1 (
     echo Getting the latest version from GitHub...
     git pull
+    if errorlevel 1 (
+      echo.
+      echo  Could not get the new version from GitHub - nothing was changed.
+      echo  Check the internet connection and try again.
+      powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\windows\autostart.ps1" -Action start
+      pause
+      exit /b 1
+    )
   )
 )
 
@@ -33,11 +41,25 @@ if exist "node_modules\" if not exist "node_modules\.bin\vite.cmd" (
   rmdir /s /q "node_modules"
 )
 echo Installing...
-call npm install
-if errorlevel 1 ( echo Install failed - see above. & pause & exit /b 1 )
+call npm ci
+if errorlevel 1 (
+  echo Trying the install again in another way...
+  call npm install
+)
+if errorlevel 1 (
+  echo Install failed - see above. Check the internet connection and run UPDATE-APP again.
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\windows\autostart.ps1" -Action start
+  pause
+  exit /b 1
+)
 echo Building...
 call npm run build
-if errorlevel 1 ( echo Build failed - see above. & pause & exit /b 1 )
+if errorlevel 1 (
+  echo Build failed - see above.
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\windows\autostart.ps1" -Action start
+  pause
+  exit /b 1
+)
 
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\windows\autostart.ps1" -Action status
 if errorlevel 1 (

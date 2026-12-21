@@ -46,6 +46,7 @@ export default function Dashboard() {
         <div className="warn-box"><Icon name="alert" size={18} /> The system is empty. Start by <a href="#/import">importing your Excel workbook</a>.</div>
       )}
 
+      {w && !w.slots && w.meetings > 0 && <div className="warn-box"><Icon name="alert" size={18} /> This week's time slots aren't loaded yet. <a href={`#/weeks/${w.id}`}>Load the template</a></div>}
       <RemindersBox showEmpty title="Notes" defaults={{}}
         filter={n => !n.date || (n.date >= data.thisWeekStart && n.date <= addDays(data.thisWeekStart, 6))} />
 

@@ -3,6 +3,8 @@ import ExcelJS from 'exceljs';
 import { all } from '../db.js';
 import { DAYS, formatTime } from '../util.js';
 import { currentYearStart } from '../years.js';
+import { payrollReport, addPayrollSheets } from '../routes/reports.js';
+import { today } from '../dates.js';
 
 const yesNo = v => (v ? 'Yes' : 'No');
 
@@ -18,7 +20,7 @@ export function addSheet(wb, name, columns, rows) {
   return ws;
 }
 
-function studentsSheet(wb, includeSensitive) {
+function studentsSheet(wb) {
   const rows = all(`SELECT s.*, m.short_name AS mech, m.display_name AS mech_display FROM students s
     LEFT JOIN mechanchos m ON m.id = s.mechaneches_id
     ORDER BY s.last_name COLLATE NOCASE, s.first_name COLLATE NOCASE, s.id`);
@@ -27,10 +29,8 @@ function studentsSheet(wb, includeSensitive) {
     { header: 'Class', key: 'cls', width: 9 }, { header: 'Mechaneches', key: 'mech', width: 16 },
     { header: 'Mechaneches Display Name', key: 'mechDisplay', width: 24 },
   ];
-  if (includeSensitive) cols.push({ header: 'Additional Info', key: 'info', width: 40 });
   addSheet(wb, 'Students', cols, rows.map(s => ({
     first: s.first_name, last: s.last_name, cls: s.class_name, mech: s.mech || '', mechDisplay: s.mech_display || '',
-    info: s.additional_info,
   })));
 }
 
@@ -181,10 +181,11 @@ function aboutSheet(wb, yearName) {
   ws.getCell('A2').value = `Saved by the app on ${new Date().toISOString().slice(0, 10)}, when the next school year was started.`;
   ws.getCell('A4').value = 'Students = the girls at the end of the year · Meeting Tracker = all meetings · Meetings - done = only the ones that happened';
   ws.getCell('A5').value = 'Notes = the notes written during the year · Mechanchos, Rooms, Template Slots = the setup at the end of the year';
+  ws.getCell('A6').value = 'Payroll, Days = the payroll for the whole year (time per Mechaneches)';
 }
 
 /** what: students | mechanchos | rooms | templates | meetings | all | archive (a finished school year: yearName) */
-export async function buildExport(what, { includeSensitive = false, from, to, yearName = '' } = {}) {
+export async function buildExport(what, { from, to, yearName = '' } = {}) {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Mechaneches Meeting Scheduling System';
   wb.created = new Date();
@@ -193,9 +194,12 @@ export async function buildExport(what, { includeSensitive = false, from, to, ye
     studentsSheet(wb, false); mechanchosSheet(wb); roomsSheet(wb); templatesSheet(wb);
     meetingsSheet(wb, {}); meetingsSheet(wb, { onlyDone: true, sheetName: 'Meetings - done' });
     notesSheet(wb);
+    // Payroll for the whole year: after the new year starts the meetings are gone, so this is the only record.
+    const from = currentYearStart() === '0000-01-01' ? '2000-01-01' : currentYearStart();
+    if (from <= today()) addPayrollSheets(wb, payrollReport(new URLSearchParams({ from, to: today() }))); // a year that hasn't started has no payroll
     return Buffer.from(await wb.xlsx.writeBuffer());
   }
-  if (what === 'students' || what === 'all') studentsSheet(wb, includeSensitive);
+  if (what === 'students' || what === 'all') studentsSheet(wb);
   if (what === 'mechanchos' || what === 'all') mechanchosSheet(wb);
   if (what === 'rooms' || what === 'all') roomsSheet(wb);
   if (what === 'templates' || what === 'all') templatesSheet(wb);

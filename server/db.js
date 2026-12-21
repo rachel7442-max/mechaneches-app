@@ -31,14 +31,31 @@ export function caEndDate() {
   try { return new Date(new X509Certificate(fs.readFileSync(CA_FILE)).validTo).toISOString().slice(0, 10); } catch { return ''; }
 }
 
-/** The Supabase address, or '' when the app should use the file on this computer. */
-export function supabaseUrl() {
+/** The Supabase address, or '' when the app should use the file on this computer. Worked out once at start. */
+let urlOnce = null;
+export function supabaseUrl() { return urlOnce ??= readSupabaseUrl(); }
+function readSupabaseUrl() {
   if (process.env.MECH_PG_URL) return process.env.MECH_PG_URL.trim();
-  try {
-    // The address may have been split over several lines when pasted: join them.
-    const text = fs.readFileSync(SUPABASE_FILE, 'utf8').replace(/\s+/g, '');
-    return /^postgres(ql)?:\/\//.test(text) ? fixPassword(text) : '';
-  } catch { return ''; }
+  // Windows hides file endings, so the file is easily saved as "supabase.txt.txt": that name counts too.
+  // (Renaming it to anything else, e.g. supabase-off.txt, switches back to the data on this computer.)
+  const names = fs.existsSync(DATA_DIR) ? fs.readdirSync(DATA_DIR).filter(f => /^supabase\.txt(\.txt)?$/i.test(f)) : [];
+  names.sort((a, b) => (b.toLowerCase() === 'supabase.txt') - (a.toLowerCase() === 'supabase.txt'));
+  for (const f of names) {
+    try {
+      // The address may have been split over several lines when pasted: join them.
+      const text = fs.readFileSync(path.join(DATA_DIR, f), 'utf8').replace(/\s+/g, '');
+      if (/^postgres(ql)?:\/\//.test(text)) return fixPassword(text);
+    } catch { /* not readable: try the next */ }
+  }
+  // A supabase file that holds no address must NOT quietly start an empty database on this computer
+  // (work typed there would be stranded): stop with a clear message instead.
+  if (names.length) {
+    const msg = `data/${names[0]} does not contain the Supabase address (it must start with postgresql://). `
+      + 'Fix the file (or delete it to use the data on this computer), then start the app again.';
+    try { fs.mkdirSync(path.join(DATA_DIR, 'logs'), { recursive: true }); fs.appendFileSync(path.join(DATA_DIR, 'logs', 'server.log'), `${new Date().toISOString()} STOPPED: ${msg}\n`); } catch { /* ignore */ }
+    throw new Error(msg);
+  }
+  return '';
 }
 /**
  * Make a pasted address safe: the password may contain characters like @ # / ? that have a meaning in an address
@@ -81,27 +98,61 @@ export function openSqlite(file, opts) {
 }
 
 // ---------- Supabase (PostgreSQL) ----------
-let worker = null, port = null, flag = null;
-if (backend === 'supabase') {
+// Each question carries a number and the answer must carry the same number: a late answer to an earlier question
+// (after a timeout) is thrown away instead of being taken as the answer to the next one. After a timeout, or if the
+// thread stops, the thread is replaced (its connection closes, so the database drops whatever it was still doing).
+const QUERY_MS = 20000, LONG_QUERY_MS = 120000; // normal questions / migrations and copies (multi)
+let worker = null, port = null, flag = null, seq = 0, offlineUntil = 0;
+function startWorker() {
   const { port1, port2 } = new MessageChannel();
   const sab = new SharedArrayBuffer(4);
   flag = new Int32Array(sab);
   port = port1;
-  worker = new Worker(new URL('./pg-worker.js', import.meta.url), { workerData: { url: PG_URL, ssl: pgSsl(), flag: sab, port: port2 }, transferList: [port2] });
-  worker.unref();
+  const w = new Worker(new URL('./pg-worker.js', import.meta.url),
+    { workerData: { url: PG_URL, ssl: pgSsl(), flag: sab, port: port2 }, transferList: [port2] });
+  w.unref();
+  w.on('error', () => {});
+  w.on('exit', () => { if (worker === w) worker = null; });
+  worker = w;
 }
+function stopWorker() {
+  const w = worker; worker = null;
+  try { port?.close(); } catch { /* ignore */ }
+  try { w?.terminate(); } catch { /* ignore */ }
+}
+if (backend === 'supabase') startWorker();
+
+function offline(reason, { fresh = true } = {}) {
+  if (fresh) offlineUntil = Date.now() + 5000; // a real failure: for a few seconds answer at once instead of making everyone wait
+  const e = new HttpError(503, OFFLINE_MESSAGE); e.reason = reason; return e;
+}
+
+// Copies of whole tables (backups, restore, first switch-over) may take long: inside withLongQueries() the wait is 120 s.
+let longDepth = 0;
+export function withLongQueries(fn) { longDepth++; try { return fn(); } finally { longDepth--; } }
 
 function pg(sql, params, multi = false) {
   queries++;
-  while (receiveMessageOnPort(port)) { /* drop a late answer from an earlier query that timed out */ }
+  if (Date.now() < offlineUntil) throw offline('recently offline', { fresh: false }); // doesn't push the window further
+  if (!worker) startWorker();
+  const id = ++seq;
   const q = multi ? { text: sql, values: [], multi } : toPg(sql, params); // multi = native SQL (migrations)
+  const deadline = Date.now() + (multi || longDepth ? LONG_QUERY_MS : QUERY_MS) + 5000;
   Atomics.store(flag, 0, 0);
-  port.postMessage(q);
-  if (Atomics.wait(flag, 0, 0, 60000) === 'timed-out') throw new HttpError(503, OFFLINE_MESSAGE);
-  const msg = receiveMessageOnPort(port)?.message;
-  if (!msg) throw new HttpError(503, OFFLINE_MESSAGE);
+  port.postMessage({ ...q, id });
+  let msg = null;
+  for (;;) {
+    for (let m; (m = receiveMessageOnPort(port)); ) if (m.message.id === id) { msg = m.message; break; } // others: late answers
+    if (msg) break;
+    const left = deadline - Date.now();
+    if (left <= 0 || Atomics.wait(flag, 0, 0, left) === 'timed-out' || !worker) {
+      stopWorker(); // a fresh thread + connection for the next question
+      throw offline('no answer in time');
+    }
+    Atomics.store(flag, 0, 0); // look again (an answer that arrived meanwhile is still in the port)
+  }
   if (msg.error) {
-    if (msg.error.offline) { const e = new HttpError(503, OFFLINE_MESSAGE); e.reason = msg.error.message; throw e; }
+    if (msg.error.offline) throw offline(msg.error.message);
     const e = new Error(`${msg.error.message}${msg.error.detail ? ` (${msg.error.detail})` : ''}\n  SQL: ${q.text.replace(/\s+/g, ' ').slice(0, 400)}`);
     e.code = msg.error.code;
     throw e;
@@ -134,6 +185,7 @@ export function exec(sql) {
 
 /** Run fn inside a transaction; rolls back on error. Nested calls join the outer transaction. */
 let depth = 0;
+export const inTransaction = () => depth > 0;
 export function transaction(fn) {
   if (depth > 0) { depth++; try { return fn(); } finally { depth--; } }
   exec(db ? 'BEGIN IMMEDIATE' : 'BEGIN');

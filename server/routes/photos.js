@@ -100,11 +100,14 @@ export default function register(r) {
 
   // Data page: the last uploaded files, and downloading them again.
   r.get('/api/files', () => {
-    const rows = all(`SELECT kind, name, size, uploaded_at AS uploadedAt, uploaded_by AS uploadedBy,
-      LENGTH(data) AS stored FROM uploaded_files`).filter(r => isComplete(r.stored, r.size)).map(({ stored, ...r }) => r);
+    // octet_length, not LENGTH: the stored size without reading the whole file (LENGTH read 18 MB = 2.5 s on Supabase).
+    // The two counts ride along on every row (one trip to Supabase instead of three).
+    const all3 = all(`SELECT kind, name, size, uploaded_at AS uploadedAt, uploaded_by AS uploadedBy, octet_length(data) AS stored,
+      (SELECT COUNT(*) FROM student_photos) AS photos, (SELECT COUNT(*) FROM students) AS girls FROM uploaded_files`);
+    const rows = all3.filter(r => isComplete(r.stored, r.size)).map(({ stored, photos, girls, ...r }) => r);
     for (const kind of Object.keys(FILE_KINDS)) if (isSaving(kind)) rows.push({ kind, name: '', saving: true });
-    const photos = get('SELECT COUNT(*) AS n FROM student_photos').n;
-    const girls = get('SELECT COUNT(*) AS n FROM students').n;
+    const counts = all3[0] || get('SELECT (SELECT COUNT(*) FROM student_photos) AS photos, (SELECT COUNT(*) FROM students) AS girls');
+    const { photos, girls } = counts;
     return { files: Object.fromEntries(rows.map(r => [r.kind, r])), photos, girls };
   });
   r.get('/api/files/:kind', ({ params, res }) => {

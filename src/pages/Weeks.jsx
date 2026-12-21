@@ -54,7 +54,7 @@ function WeekList() {
 }
 
 function OpenWeekForm({ data, onClose }) {
-  const regular = data.templates.find(t => /regular/i.test(t.name)) || data.templates[0];
+  const regular = data.templates.find(t => t.id === data.defaultTemplateId) || data.templates[0]; // the one in use
   const [weekStart, setWeekStart] = useState(data.suggestedStart);
   const [templateId, setTemplateId] = useState(regular ? String(regular.id) : '');
   const [dayTemplates, setDayTemplates] = useState({});

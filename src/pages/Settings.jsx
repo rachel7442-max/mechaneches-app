@@ -6,7 +6,6 @@ import { RoomsCard } from './Rooms.jsx';
 import { StudentForm } from './Students.jsx';
 import Mechanchos from './Mechanchos.jsx';
 import Templates from './Templates.jsx';
-import ImportPage from './Import.jsx';
 import ExportPage from './Export.jsx';
 
 // Settings = all the setup: students, Mechanchos, rooms, template, office staff, Excel, school year, backups.
@@ -38,9 +37,9 @@ export default function Settings({ user, sub }) {
         {tab === 'rooms' && <RoomsCard />}
         {tab === 'template' && <Templates />}
         {tab === 'staff' && <><Users me={user} /><MyPassword /></>}
-        {tab === 'excel' && <><ImportPage /><ExportPage /></>}
+        {tab === 'excel' && <ExportPage />}
         {tab === 'year' && <><NewYearCard /><PastYearsCard /></>}
-        {tab === 'backups' && <Backups />}
+        {tab === 'backups' && <><Health /><Backups /></>}
       </div>
     </>
   );
@@ -195,6 +194,54 @@ function MyPassword() {
 
 const REASONS = { startup: 'Server started', daily: 'Daily', import: 'Before import', manual: 'Manual', newyear: 'Before new school year', supabase: 'Moved to Supabase' };
 
+const ago = iso => {
+  const h = (Date.now() - Date.parse(iso)) / 3600000;
+  return h < 1 ? 'less than an hour ago' : h < 48 ? `${Math.round(h)} hours ago` : `${Math.round(h / 24)} days ago`;
+};
+
+/** Is everything working? Database, live updates, backups, problems in the log, disk space. */
+function Health() {
+  const { data, error, reload } = useLoad('/api/health');
+  const [open, setOpen] = useState(false);
+  if (error) return <div className="card"><h2>System health</h2><ErrorBox error={error} /></div>;
+  if (!data) return <div className="card"><h2>System health</h2><Loading /></div>;
+  const backupHours = data.lastBackup ? (Date.now() - Date.parse(data.lastBackup.createdAt)) / 3600000 : null;
+  const gb = data.freeBytes == null ? null : data.freeBytes / 1024 ** 3;
+  const rows = [
+    ['Database', data.dbOk ? `${data.backend === 'supabase' ? 'Online (Supabase)' : 'This computer'}, ${data.dbMs} ms` : 'Not reachable', data.dbOk],
+    data.live !== null && ['Live updates', data.live ? 'Connected' : 'Not connected', data.live],
+    ['Last backup', data.lastBackup ? `${formatDateTime(data.lastBackup.createdAt)} (${ago(data.lastBackup.createdAt)})` : 'None', backupHours !== null && backupHours < 48],
+    ['Problems', data.problems.count ? `${data.problems.count} in the last ${data.problems.days} days` : `None in the last ${data.problems.days} days`, !data.problems.count],
+    gb !== null && ['Free space', gb >= 10 ? `${Math.round(gb)} GB` : `${gb.toFixed(1)} GB`, gb >= 2],
+  ].filter(Boolean);
+  return (
+    <div className="card">
+      <div className="page-head" style={{ marginBottom: 10 }}>
+        <h2>System health</h2>
+        <button onClick={reload}>Check again</button>
+      </div>
+      <table className="health">
+        <tbody>{rows.map(([label, text, good]) => (
+          <tr key={label}>
+            <td className="muted">{label}</td>
+            <td className={good ? 'health-ok' : 'health-bad'}>{text}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+      {data.problems.count > 0 && (
+        <div style={{ marginTop: 8 }}>
+          <button className="link" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'} problems</button>
+          {open && (
+            <ul className="health-list small-text">
+              {data.problems.recent.map((p, i) => <li key={i}><span className="muted">{formatDateTime(p.at)}</span> {p.text}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Backups() {
   const { data, error, setData } = useLoad('/api/backups');
   const { busy, error: saveError, save } = useSaver();
@@ -235,7 +282,7 @@ function Backups() {
 /** The address to type on the other office computers. */
 function OfficeAddress() {
   const { data } = useLoad('/api/server-info');
-  if (!data) return null;
+  if (!data || data.localOnly) return null;
   return (
     <div className="office-address">
       Other office computers: <strong>{data.name}</strong>
