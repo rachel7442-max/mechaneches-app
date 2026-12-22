@@ -29,12 +29,18 @@ export function dataChanged(tab) {
   broadcast(data);
   if (backend !== 'supabase') return;
   const payload = JSON.stringify({ ...data, server: SERVER_ID });
-  if (listener) listener.query('SELECT pg_notify($1, $2)', [CHANNEL, payload]).catch(() => {});
-  else { try { get('SELECT pg_notify(?, ?) AS x', CHANNEL, payload); } catch { /* the other computers refresh when they next load a page */ } }
+  const viaMain = () => {
+    try { get('SELECT pg_notify(?, ?) AS x', CHANNEL, payload); }
+    catch (e) { logFn?.(`Could not tell the other computers about a change: ${e.message}`); } // they catch up within 2 minutes (cache TTL)
+  };
+  if (listener) listener.query('SELECT pg_notify($1, $2)', [CHANNEL, payload]).catch(viaMain);
+  else viaMain();
 }
 
 /** Supabase: listen for changes made on the other office computers. Reconnects by itself. */
+let logFn = null;
 export function startLiveUpdates(log) {
+  logFn = log;
   if (backend !== 'supabase') return;
   let wait = 2000;
   const connect = async () => {

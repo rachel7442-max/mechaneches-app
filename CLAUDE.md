@@ -55,7 +55,8 @@ src/pages/Week.jsx       week page shell (tabs, header, modals); steps in src/pa
 server/health.js         Settings -> Backups "System health": database + ms, live updates (Supabase), last backup, problems
                          in server.log (last 7 days), free disk space. GET /api/health. Log lines start [YYYY-MM-DD HH:MM:SS].
 server/changelog.js      who changed what: tracked(user, action, meetingId, fn) snapshots the meeting before/after and writes
-                         change_log (SQLite 010 / PG 009). Week page -> "Changes" link (GET /api/weeks/:id/changes).
+                         change_log (SQLite 010 / PG 009). Week page -> "Changes" link (GET /api/weeks/:id/changes). Deleting a week deletes its entries.
+server/titles.js         fillMissingTitles() at start + after a restore (older backups have no Mechaneches titles).
 test/                    npm test (node:test, no packages): unit, migrations parity, api (real server on a temp SQLite folder)
 scripts/supervisor.js    keep-alive wrapper used by the Windows task
 scripts/dev.js           npm run dev: node --watch server + vite (5173, proxies /api to 3000)
@@ -118,7 +119,8 @@ START-APP-MAC.command    Mac double-click launcher
   Edit mode shows all days Sun-Fri, each with "+ Add" -> one window: time, Mechaneches, room, girl -> POST
   /api/weeks/:id/slots {lastMinute: true, studentId, force} creates the slot AND books her in one transaction.
   Weeks with Completed/RS meetings can't be deleted.
-  "Change the Mechaneches" (every meeting, also slot-less/imported; default for those): PUT /api/meetings/:id/mechaneches
+  "Change the Mechaneches" (every meeting, also slot-less/imported; default for those; survives later time/room changes:
+  refreshMeetingFromSlot keepMech): PUT /api/meetings/:id/mechaneches
   {mechanechesId} sets who it is/was with (is_request = differs from her own); slot, time, status unchanged.
   Edit mode: the TIME of each row is a button → "Change the time" → PUT /api/week-slots/:id/time {time} (any week status;
   marks the slot changed, her meeting follows, template untouched; refuses a 2nd slot for the same Mechaneches + day + time)
@@ -327,8 +329,9 @@ Mechaneches on meeting rows).
 - ANSWER MEMORY (server/cache.js, Dec 2026 "app is slow"): GET answers of the screens' data (CACHEABLE regex: dashboard,
   weeks…, students…, mechanchos, rooms, templates, notes, years) are remembered per URL and served with 0 queries. Cleared
   on ANY write by this server (index.js, before answering) and on every pg NOTIFY from another computer (live.js); while
-  LISTEN isn't connected nothing is cached; TTL 10 min. A new cacheable route must not depend on the user. Data written
-  outside requests (scripts) shows within 10 min (TTL, Dec 2026). Browser: api.get shares identical requests in flight (getOnce);
+  LISTEN isn't connected nothing is cached; TTL 2 min. A new cacheable route must not depend on the user. Data written
+  outside requests shows within 2 min (TTL); scripts/supabase.js restore sends a NOTIFY. A failed NOTIFY is retried on
+  the main connection and logged; a request that saved and then failed still clears the cache and notifies. Browser: api.get shares identical requests in flight (getOnce);
   useLoad remembers the last answer per URL in the tab (60 screens) and shows it AT ONCE on revisit while the fresh answer loads
   (stale-while-revalidate). Logos: read once into server memory, browser keeps them 1 day. /api/auth/status asks the user
   count only until an account exists.
@@ -371,7 +374,7 @@ Mechaneches on meeting rows).
 - Payroll: empty time = no time (was midnight -> 15 min/day). Days with no times = "Hours unknown" (daysNoTimes).
   Year archive Excel now has Payroll + Days sheets (addPayrollSheets/payrollReport exported from routes/reports.js).
 - Print: the notice board asks "Printed?" after the print window; only "Yes, printed" saves the snapshot / status.
-- Completed can't be dated after today (server + date max). RSA stays RSA when re-saved. Shared `todayIso()` in api.js.
+- Completed can't be dated after today (server + date max). RSA stays RSA when re-saved; nothing else can become RSA (-> RS). Shared `todayIso()` in api.js.
 - Template slots: same template+day+time+room = 409 confirm ("Room is already used at this time by …").
 - New week / Load template default = template of the latest prepared week (`defaultTemplateId()`), else most slots.
 - Week summary: `open` = unbooked slots, `unslotted` = active meetings with no slot (imported). "+ Add slot" never suggests Friday.

@@ -1,10 +1,11 @@
 // Remembered answers for the screens that only READ data, so going back to a screen (or the automatic reload when the
 // window comes back into focus) doesn't ask Supabase again - each question there takes ~80 ms.
 // Cleared as soon as anything changes: a save on this computer (index.js), or a change on another office computer
-// (live.js hears it). While this computer can't hear the others, nothing is remembered. Safety net: 60 seconds.
+// (live.js hears it). While this computer can't hear the others, nothing is remembered. Safety net: 2 minutes (a lost
+// message, a change made by a script, the date changing at midnight).
 import { backend } from './db.js';
 
-const TTL = 10 * 60 * 1000; // safety net only: every change clears it at once (here, or via NOTIFY from other computers)
+const TTL = 2 * 60 * 1000;
 const answers = new Map();
 let hearingOthers = backend !== 'supabase'; // SQLite: this server is the only one that writes
 

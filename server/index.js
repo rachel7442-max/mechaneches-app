@@ -9,6 +9,7 @@ import { runMigrations, closeDb, backend, writeCount, queryCount, OFFLINE_MESSAG
 import { startBackupSchedule, makeBackup } from './backup.js';
 import { uploadLocalDataIfNeeded, startKeepAwake } from './supabase.js';
 import { openEventStream, dataChanged, startLiveUpdates } from './live.js';
+import { fillMissingTitles } from './titles.js';
 import { Router, HttpError, readBody, sendJson, parseCookies, serveStatic } from './http.js';
 import { COOKIE, sessionUser } from './auth.js';
 import { cacheable, cached, remember, clearCache } from './cache.js';
@@ -46,6 +47,7 @@ function startDatabase() {
   try {
     runMigrations(log);
     uploadLocalDataIfNeeded(log, makeBackup);
+    fillMissingTitles(); // e.g. after a restore of an older backup
     dbReady = true;
     log(backend === 'supabase' ? 'Data: Supabase (online, shared by all office computers).' : 'Data: this computer (data/mechaneches.db).');
     startBackupSchedule(log);
@@ -80,7 +82,7 @@ const server = http.createServer((req, res) => {
 });
 
 async function handle(req, res) {
-  let url, pathname;
+  let url, pathname, writesBefore = null;
   try { url = new URL(req.url, 'http://localhost'); pathname = decodeURIComponent(url.pathname); }
   catch { res.writeHead(400); res.end('Bad request'); return; }
   pathname = url.pathname;
@@ -124,7 +126,8 @@ async function handle(req, res) {
       return;
     }
 
-    const writesBefore = writeCount(), queriesBefore = queryCount(), started = Date.now();
+    writesBefore = writeCount();
+    const queriesBefore = queryCount(), started = Date.now();
     const result = await route.handler({
       req, res, body, user, token, params: route.params, query: url.searchParams,
       setHeader: (k, v) => { headers[k] = v; },
@@ -143,6 +146,11 @@ async function handle(req, res) {
   } catch (err) {
     const status = err instanceof HttpError ? err.status : err instanceof URIError ? 400 : 500;
     if (status === 500) log(`ERROR ${req.method} ${pathname}: ${err.stack || err}`);
+    // Something was saved before the error (e.g. the answer's follow-up read failed): screens must not keep the old data.
+    if (writesBefore !== null && writeCount() !== writesBefore) {
+      clearCache();
+      if (!pathname.startsWith('/api/auth/')) dataChanged(req.headers['x-tab-id']);
+    }
     if (!res.headersSent) {
       sendJson(res, status, { error: status === 500 ? 'Something went wrong on the server. Please try again.' : err.message, ...(err.details || {}) }, headers);
     }

@@ -331,7 +331,9 @@ export function setMeetingStatus(meetingId, { status, actualDate, rsReason, rsNo
     if (when > today()) throw bad("This date hasn't come yet. A meeting can be marked Completed on the day it happens or later.");
     run(`UPDATE meetings SET status = 'completed', actual_date = ?, rs_reason = '', rs_note = '', updated_at = datetime('now') WHERE id = ?`,
       when, m.id);
-  } else if (status === 'rs' || status === 'rsa') { // rsa (from the Excel history) stays rsa when only the note is changed
+  } else if (status === 'rs' || status === 'rsa') {
+    // RSA comes only from the Excel history: it stays RSA when re-saved, but nothing else can become RSA
+    if (status === 'rsa' && m.status !== 'rsa') status = 'rs';
     if (!['student_absent', 'mechaneches_absent', 'other'].includes(rsReason)) throw bad('Please choose the reason for the RS.');
     if (rsReason === 'other' && !String(rsNote || '').trim()) throw bad('Please write the reason.');
     run(`UPDATE meetings SET status = ?, actual_date = NULL, rs_reason = ?, rs_note = ?, updated_at = datetime('now') WHERE id = ?`,

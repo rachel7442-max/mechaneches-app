@@ -121,9 +121,9 @@ test('weeks: open, booking rules, statuses', async () => {
   assert.equal((await api.post(`/api/meetings/${ids.m1}/status`, { status: 'completed', actualDate: addDays(TODAY, 1) })).status, 400, 'no completed in the future');
   assert.equal((await api.post(`/api/meetings/${ids.m3}/status`, { status: 'rs' })).status, 400, 'RS needs a reason');
   const rsa = ok(await api.post(`/api/meetings/${ids.m3}/status`, { status: 'rsa', rsReason: 'student_absent' }), 'rsa').meeting;
-  assert.equal(rsa.status, 'rsa');
-  const again = ok(await api.post(`/api/meetings/${ids.m3}/status`, { status: 'rsa', rsReason: 'student_absent', rsNote: 'sick' }), 'rsa again').meeting;
-  assert.equal(again.status, 'rsa', 'RSA stays RSA when saved again');
+  assert.equal(rsa.status, 'rs', 'only Excel-history meetings are RSA');
+  const again = ok(await api.post(`/api/meetings/${ids.m3}/status`, { status: 'rs', rsReason: 'student_absent', rsNote: 'sick' }), 'rs again').meeting;
+  assert.equal(again.rsNote, 'sick');
 
   // the answer memory never shows old data after a change
   const before = ok(await api.get(`/api/weeks/${ids.wPast}`), 'week');
@@ -195,6 +195,7 @@ test('last-minute changes: move, take off, replace, change the Mechaneches, chan
   ok(await api.put(`/api/week-slots/${s('09:15')}/time`, { time: '9:20' }), 'change time');
   const after3 = ok(await api.get(`/api/weeks/${ids.wFuture}`), 'week');
   assert.equal(after3.meetings.find(m => m.id === c.id).time, '09:20');
+  assert.equal(after3.meetings.find(m => m.id === c.id).mechanechesId, ids.mB, 'the changed Mechaneches survives a time change');
   assert.ok((await api.put(`/api/week-slots/${s('09:30')}/time`, { time: '9:20' })).status >= 400, 'two slots at the same time');
 });
 

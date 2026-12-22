@@ -9,6 +9,7 @@ import readline from 'node:readline/promises';
 import { backend, get, closeDb } from '../server/db.js';
 import { TABLES, copySqliteToSupabase } from '../server/supabase.js';
 import { makeBackup } from '../server/backup.js';
+import { fillMissingTitles } from '../server/titles.js';
 import { BACKUP_DIR } from '../server/paths.js';
 
 const [cmd, arg] = process.argv.slice(2);
@@ -37,6 +38,9 @@ try {
     console.log(`First, a backup of what is in Supabase now: data/backups/${makeBackup('manual')}`);
     const counts = copySqliteToSupabase(file, { replace: true });
     console.log('Restored:', Object.entries(counts).map(([t, n]) => `${t} ${n}`).join(', '));
+    fillMissingTitles();
+    // The running apps forget their remembered answers and refresh their screens (live.js listens on this channel).
+    try { get('SELECT pg_notify(?, ?) AS x', 'mech_changes', JSON.stringify({ tab: '', server: 'restore' })); } catch { /* they catch up within minutes */ }
     console.log('Done. Ask everyone to refresh the app in the browser.');
   } else {
     console.error('Unknown command. Use: status, backup, restore <backup file>');

@@ -70,7 +70,8 @@ export function Modal({ title, onClose, children, footer, wide }) {
     ref.current?.querySelector('input, select, textarea')?.focus(); // only when the dialog opens
     return () => document.removeEventListener('keydown', onKey);
   }, []);
-  const changed = e => { if (e.target.closest('.modal-body')) dirty.current = true; };
+  // only typing in THIS window (React events also bubble up from windows opened on top of it)
+  const changed = e => { if (ref.current?.contains(e.target) && e.target.closest('.modal-body')) dirty.current = true; };
   return (
     <div className="modal-back">
       <div className={`modal${wide ? ' wide' : ''}${wide === 'xl' ? ' xl' : ''}`} ref={ref} role="dialog" aria-modal="true" aria-label={title}

@@ -38,7 +38,10 @@ export async function withConfirm(fn, question = 'Do you want to go ahead anyway
 
 // Several parts of one screen often ask for the same list at the same moment (e.g. the Mechanchos): one request serves all.
 function getOnce(url) {
-  if (!pending.has(url)) pending.set(url, request('GET', url).finally(() => pending.delete(url)));
+  if (!pending.has(url)) {
+    const p = request('GET', url).finally(() => { if (pending.get(url) === p) pending.delete(url); }); // not a newer one
+    pending.set(url, p);
+  }
   return pending.get(url);
 }
 

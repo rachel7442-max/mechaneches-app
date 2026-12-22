@@ -28,9 +28,16 @@ function requireWeekSlot(id) {
 }
 
 /** After a booked slot's time/room/Mechaneches changed, keep its meeting's details in step. */
-function refreshMeetingFromSlot(slotId) {
+/** Copy the slot's day/time/room (and Mechaneches, unless keepMech: a "Change the Mechaneches" on the meeting must survive
+ *  a later time or room change) onto her meeting. */
+function refreshMeetingFromSlot(slotId, { keepMech = false } = {}) {
   const s = get(`SELECT ws.*, w.week_start, me.display_name AS mech, r.name AS room FROM week_slots ws JOIN weeks w ON w.id = ws.week_id
     LEFT JOIN mechanchos me ON me.id = ws.mechaneches_id LEFT JOIN rooms r ON r.id = ws.room_id WHERE ws.id = ?`, slotId);
+  if (keepMech) {
+    run(`UPDATE meetings SET room_id = ?, room_name = ?, meeting_date = ?, start_time = ?, period = ?, updated_at = datetime('now')
+      WHERE week_slot_id = ?`, s.room_id, s.room || '', addDays(s.week_start, s.day_of_week), s.start_time, s.period, s.id);
+    return;
+  }
   run(`UPDATE meetings SET mechaneches_id = ?, mechaneches_name = ?, room_id = ?, room_name = ?, meeting_date = ?, start_time = ?, period = ?,
     is_request = CASE WHEN ? IS NOT NULL AND ? IS NOT assigned_mechaneches_id THEN 1 ELSE 0 END, updated_at = datetime('now')
     WHERE week_slot_id = ?`, s.mechaneches_id, s.mech || '', s.room_id, s.room || '', addDays(s.week_start, s.day_of_week),
@@ -89,7 +96,10 @@ export default function register(r) {
     const week = requireWeek(params.id);
     const done = get(`SELECT COUNT(*) AS n FROM meetings WHERE week_id = ? AND status <> 'scheduled'`, week.id).n;
     if (done) throw bad(`This week has ${done} meeting(s) marked Completed or RS, so it is part of the history and cannot be deleted.`);
-    run('DELETE FROM weeks WHERE id = ?', week.id);
+    transaction(() => {
+      run('DELETE FROM change_log WHERE week_id = ?', week.id); // a new week may get the same id later
+      run('DELETE FROM weeks WHERE id = ?', week.id);
+    });
     return { ok: true };
   });
 
@@ -145,7 +155,7 @@ export default function register(r) {
       }
       run(`UPDATE week_slots SET day_of_week = ?, period = ?, start_time = ?, mechaneches_id = ?, room_id = ?, template_slot_id = ?,
         is_added = ?, is_changed = ?, updated_at = datetime('now') WHERE id = ?`, f.day, f.period, f.time, f.mech, f.room, tsid, added, changed, slot.id);
-      refreshMeetingFromSlot(slot.id);
+      refreshMeetingFromSlot(slot.id, { keepMech: (f.mech ?? null) === (slot.mechaneches_id ?? null) });
     });
     return weekDetail(slot.week_id);
   });
@@ -162,7 +172,7 @@ export default function register(r) {
       const booked = get("SELECT id FROM meetings WHERE week_slot_id = ? AND status <> 'rs' AND status <> 'rsa'", slot.id);
       tracked(user, 'Time changed', booked?.id, () => {
         run(`UPDATE week_slots SET start_time = ?, is_changed = CASE WHEN is_added = 1 THEN 0 ELSE 1 END, updated_at = datetime('now') WHERE id = ?`, time, slot.id);
-        refreshMeetingFromSlot(slot.id);
+        refreshMeetingFromSlot(slot.id, { keepMech: true });
       });
     });
     return weekDetail(slot.week_id);
