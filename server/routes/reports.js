@@ -3,6 +3,7 @@ import ExcelJS from 'exceljs';
 import { all, get, run } from '../db.js';
 import { bad, notFound, sendFile } from '../http.js';
 import { isIsoDate, today } from '../dates.js';
+import { formatTime } from '../util.js';
 import { addSheet } from '../excel/exporter.js';
 
 const STATUS_TEXT = { completed: 'Completed', scheduled: 'Scheduled', rs: 'RS', rsa: 'RSA' };
@@ -26,7 +27,7 @@ function meetingsReport(query) {
   if (query.get('mechanechesId')) where.push('(m.mechaneches_id = ? OR m.assigned_mechaneches_id = ?)'), params.push(Number(query.get('mechanechesId')), Number(query.get('mechanechesId')));
   if (query.get('studentId')) where.push('m.student_id = ?'), params.push(Number(query.get('studentId')));
   return all(`SELECT m.id, ${EFFECTIVE} AS date, m.meeting_date AS scheduledDate, m.actual_date AS actualDate, m.student_name AS studentName,
-    m.class_name AS className, m.period, am.display_name AS assignedName, m.mechaneches_name AS metWith, m.is_request AS isRequest,
+    m.class_name AS className, m.period, m.start_time AS time, am.display_name AS assignedName, m.mechaneches_name AS metWith, m.is_request AS isRequest,
     m.status, m.rs_reason AS rsReason, m.rs_note AS rsNote, m.room_name AS room
     FROM meetings m LEFT JOIN mechanchos am ON am.id = m.assigned_mechaneches_id
     WHERE ${where.join(' AND ')} ORDER BY date, m.start_time, m.student_name, m.id`, ...params);
@@ -124,17 +125,17 @@ export default function register(r) {
   r.get('/api/reports/meetings.xlsx', async ({ query, res }) => {
     const rows = meetingsReport(query);
     const wb = new ExcelJS.Workbook();
-    const ws = addSheet(wb, 'Meetings', [
-      { header: 'Date', key: 'date', width: 13 }, { header: 'Period', key: 'period', width: 8 }, { header: 'Name', key: 'student', width: 24 }, { header: 'Class', key: 'cls', width: 8 },
-      { header: 'Mechaneches', key: 'assigned', width: 20 }, { header: 'Met with', key: 'met', width: 20 },
+    // USER (Dec 2026): "Attendance" - no Mechaneches / Met with columns, with the time of the meeting
+    const ws = addSheet(wb, 'Attendance', [
+      { header: 'Date', key: 'date', width: 13 }, { header: 'Time', key: 'time', width: 10 }, { header: 'Period', key: 'period', width: 8 },
+      { header: 'Name', key: 'student', width: 24 }, { header: 'Class', key: 'cls', width: 8 },
       { header: 'Status', key: 'status', width: 12 }, { header: 'RS reason', key: 'reason', width: 26 },
     ], rows.map(m => ({
-      date: asDate(m.date), period: m.period, student: m.studentName, cls: m.className, assigned: m.assignedName || '',
-      met: m.metWith, status: STATUS_TEXT[m.status] || m.status,
+      date: asDate(m.date), time: formatTime(m.time), period: m.period, student: m.studentName, cls: m.className, status: STATUS_TEXT[m.status] || m.status,
       reason: m.status === 'rs' || m.status === 'rsa' ? [RS_TEXT[m.rsReason], m.rsNote].filter(Boolean).join(': ') : '',
     })));
     ws.getColumn('date').numFmt = 'mmm d, yyyy';
-    sendFile(res, Buffer.from(await wb.xlsx.writeBuffer()), `Meetings ${query.get('from')} to ${query.get('to')}.xlsx`);
+    sendFile(res, Buffer.from(await wb.xlsx.writeBuffer()), `Attendance ${query.get('from')} to ${query.get('to')}.xlsx`);
   });
 
   // Payroll explanation for one meeting (e.g. "class trip").

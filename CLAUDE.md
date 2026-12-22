@@ -83,7 +83,10 @@ START-APP-MAC.command    Mac double-click launcher
   day list/grid/choice, server accepts 0..4 only, week labels end Thursday. `DAYS` (still 6 names) is only for naming dates.
   The schedule (Dashboard + week Schedule tab) AND the printed notice board always show Sun–Wed; empty days say
   "No meetings today". THURSDAY only when it has meetings (USER, Dec 2026; always shown in "Edit this week" mode). Mechaneches pages print with 10mm @page margin + 8mm padding (Safari ignores @page margins).
-- Mechaneches: `short_name` (e.g. "Levy", unique, used in DATA TAB) + `display_name` ("Mrs. Levy", for printouts).
+- Mechaneches: `short_name` = LAST NAME (e.g. "Levy", unique, used in DATA TAB / Excel) + `title` ("Mrs.") + `first_initial`
+  ("R", no dot) (USER Dec 2026, SQLite 011 / PG 010) + `display_name` = "Title Lastname" ("Mrs. Levy", printouts), always built
+  from title + last name on save (`printedName`; `titleOf` reads the title back from a printed name for imports).
+  Settings -> Mechanchos table: Title | First initial | Last name | Phone | Email | Students | Weekly slots | Status.
   Linking "Mrs. Levy" → "Levy" strips titles: Mrs, Mr, Ms, Miss, Rebbetzin, Rabbi, Morah, Moreh, Dr.
 - STUDENTS have no active/inactive any more (USER, Dec 2026: a girl who leaves is deleted; the `active` column stays, always 1;
   an Active column in Excel is ignored; not exported). Mechanchos/rooms/staff can still be deactivated. Permanent delete
@@ -221,7 +224,8 @@ START-APP-MAC.command    Mac double-click launcher
    shown, 0 paid). One explanation box per meeting (meetings.payroll_note, SQLite 006 / PG 003, PUT
    /api/meetings/:id/payroll-note, saved on blur). Mechaneches filter. Excel: sheets Payroll (totals) + Days (remarks).
    Before: COMPLETED meetings per Mechaneches who held them, by actual date, for a date range (presets: this/last week, this/last month, school year,
-   custom); Meetings = filter by dates, status, Mechaneches, girl; columns Date | Period | Name | Class | Mechaneches | Met with | Status. Screen + Excel + print. Was planned as: by student/Mechaneches/all, date filters (week/month/year/custom), status filters, payroll =
+   custom); "Attendance" tab (was Meetings, USER Dec 2026) = filter by dates, status, Mechaneches, girl; columns Date | Time | Period |
+   Name | Class | Status (no Mechaneches / Met with); Excel the same (sheet "Attendance"). Screen + Excel + print. Was planned as: by student/Mechaneches/all, date filters (week/month/year/custom), status filters, payroll =
    completed meetings only, Excel/PDF/print.
 6. **Permissions & advanced:** finer access levels, confidentiality, optional email.
 
@@ -254,7 +258,8 @@ Mechaneches on meeting rows).
 - Dashboard = only THIS week: the week schedule (click to mark Completed/RS) + "Edit this week"
   (opens `#/weeks/ID?tab=booking|schedule`) + "Next week" only if it is prepared (USER: no "Prepare next week" button).
   Under the grid: "‹ Last week" | N meetings | "Next week ›" (open that week's Schedule tab; shown only if that week exists). No "past meetings not marked" banner (USER, Dec 2026). Week page reads `?tab=`.
-- Sidebar (user request) = daily work only: Dashboard, Weekly Scheduling, Notes, Students, Reports, Settings. The sidebar "Print"
+- Sidebar (user request) = daily work only: Dashboard, Weekly Scheduling, Notes, then heading "Data": Meeting Tracker (= the
+  Students page, #/students, renamed Dec 2026), Data, Reports; then Settings. No "Scheduling" heading. The sidebar "Print"
   page (#/publish) is hidden (user, Dec 2026): each week row in Weekly Scheduling has a Print button → #/weeks/ID?tab=publish. ALL SETUP is in
   Settings tabs (`#/settings/<tab>`): students (add/edit), mechanchos, rooms, template, staff (add, reset,
   DELETE, own password), excel (downloads only; USER Dec 2026: the general Excel upload was removed from Settings - girls come in via School year + New semester; #/import still works hidden, e.g. for an empty system), year, backups. Old pages (#/mechanchos, #/rooms, #/templates, #/import,
@@ -269,7 +274,9 @@ Mechaneches on meeting rows).
   the single-girls list (yellow = changes, editable) → Save → POST /api/students/classes {changes:[{id,className}]}. A class change (also the single edit form) updates
   class_name on her not-yet-happened scheduled meetings (date >= today); past meetings keep the old class.
 - Students page = like the Master Grid's Meeting Tracker (USER, Dec 2026): Name ("Last, First"; count of girls UNDER the table) | Class | Mechaneches (own colour) | all her
-  meeting dates this school year across the row, oldest first (GET /api/students/tracker, one query): YELLOW = happened,
+  meeting dates this school year across the row, oldest first (GET /api/students/tracker, one query): GREEN = happened,
+  YELLOW = happened with ANOTHER Mechaneches (is_request or mechaneches_id <> assigned; her initials after the date, first
+  initial + last-name initial, e.g. "Oct 27 RB", full name in the tooltip; initials also on RS/booked dates),
   red "RS" (reason in tooltip), grey "?" = past but not marked, dashed blue = booked (future). No Mechaneches colours (user).
   Narrow fixed Name/Class/Mechaneches columns so ~8 dates fit on one line. Click a row = edit her. Sort/filter kept.
 

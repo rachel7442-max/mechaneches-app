@@ -43,7 +43,7 @@ export default function Students() {
     <>
       <div className="page-head">
         <div>
-          <h1>Students</h1>
+          <h1>Meeting Tracker</h1>
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <button className="primary" onClick={() => setEditing({})}><Icon name="plus" size={18} /> Add a student</button>
@@ -88,7 +88,7 @@ export default function Students() {
               ))}
             </tbody>
           </table>
-          <p className="muted small-text tracker-legend"><span className="td-done">happened</span> <span className="td-rs">RS</span> did not happen · <span className="td-q">?</span> not marked · <span className="td-booked">booked</span></p>
+          <p className="muted small-text tracker-legend"><span className="td-done">happened</span> <span className="td-other">another Mechaneches</span> <span className="td-rs">RS</span> did not happen · <span className="td-q">?</span> not marked · <span className="td-booked">booked</span></p>
           {!shown.length && <div className="empty">{students.length ? 'No students match your search.' : 'No students yet. Add one, or import your Excel workbook.'}</div>}
         </div>
       </div>
@@ -218,10 +218,11 @@ function SemesterForm({ students, classes, mechanchos, onClose, onSaved }) {
   );
 }
 
-/** One date in the tracker row: plain = happened, red RS, orange ? = not marked, blue outline = booked (still to come). */
+/** One date in the tracker row: green = happened, yellow = happened with another Mechaneches (her initials after the date),
+ * red RS, grey ? = not marked, blue outline = booked (still to come). */
 function TrackerDate({ m, today }) {
-  const d = shortDate(m.date);
-  if (m.status === 'completed') return <span className="td td-done">{d}</span>;
+  const d = m.other ? <>{shortDate(m.date)} <span className="td-who">{m.other}</span></> : shortDate(m.date);
+  if (m.status === 'completed') return <span className={`td ${m.other ? 'td-other' : 'td-done'}`} title={m.other ? `With ${m.otherName}` : undefined}>{d}</span>;
   if (m.status === 'rs' || m.status === 'rsa') {
     const why = [RS_REASONS[m.rsReason], m.rsNote].filter(Boolean).join(': ');
     return <span className="td td-rs" title={why || 'Did not happen'}>{d} RS</span>;
@@ -304,7 +305,7 @@ export function PastMeetings({ studentId }) {
       {upcoming.length > 0 && <p className="small-text" style={{ margin: '0 0 8px' }}><strong>Booked:</strong> {upcoming.map(m => `${shortDate(m.date)} with ${m.mechanechesName}`).join(' · ')}</p>}
       {past.length ? (
         <table className="mini-table">
-          <thead><tr><th>Date</th><th>With</th><th>Happened?</th></tr></thead>
+          <thead><tr><th>Date</th><th>With</th><th>Status</th></tr></thead>
           <tbody>{past.map(m => (
             <tr key={m.id} className={m.status === 'rs' || m.status === 'rsa' ? 'is-rs' : ''}>
               <td><a href={`#/weeks/${m.weekId}`} onClick={e => e.stopPropagation()}>{fullDate(m.status === 'completed' ? m.actualDate || m.date : m.date)}</a></td>

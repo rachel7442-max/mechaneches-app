@@ -52,6 +52,14 @@ test('setup data: Mechanchos, rooms, girls, template', async () => {
   ids.mA = ok(await api.post('/api/mechanchos', { shortName: 'Testone', displayName: 'Mrs. Testone' }), 'mech').mechaneches.id;
   ids.mB = ok(await api.post('/api/mechanchos', { shortName: 'Testtwo', displayName: 'Mrs. Testtwo' }), 'mech').mechaneches.id;
   assert.equal((await api.post('/api/mechanchos', { shortName: 'testone' })).status, 400, 'duplicate short name');
+  // title + first initial + last name; printed name = "Title Lastname"
+  const t3 = ok(await api.post('/api/mechanchos', { title: 'Rebbetzin', firstInitial: 'R.', shortName: 'Testthree' }), 'mech').mechaneches;
+  assert.deepEqual([t3.title, t3.firstInitial, t3.shortName, t3.displayName], ['Rebbetzin', 'R', 'Testthree', 'Rebbetzin Testthree']);
+  const t3b = ok(await api.put(`/api/mechanchos/${t3.id}`, { title: 'Mrs.', firstInitial: 'S', shortName: 'Testthree' }), 'edit').mechaneches;
+  assert.equal(t3b.displayName, 'Mrs. Testthree');
+  ok(await api.del(`/api/mechanchos/${t3.id}`), 'delete');
+  const one = ok(await api.get('/api/mechanchos'), 'list').mechanchos.find(m => m.id === ids.mA);
+  assert.equal(one.title, 'Mrs.', 'title taken from "Mrs. Testone"');
   ids.r1 = ok(await api.post('/api/rooms', { name: 'Test Room 1' }), 'room').room.id;
   ids.r2 = ok(await api.post('/api/rooms', { name: 'Test Room 2' }), 'room').room.id;
   const girl = async (first, last, cls, m) => ok(await api.post('/api/students', { firstName: first, lastName: last, className: cls, mechanechesId: m }), 'girl').student.id;
@@ -142,6 +150,12 @@ test('priorities: who needs a meeting', async () => {
   assert.equal(by[ids.s2].lastCompleted, null);
   assert.equal(by[ids.s1].priority, 'low');
   assert.equal(by[ids.s1].lastCompleted, PAST_WEEK);
+  // Meeting Tracker: a meeting with another Mechaneches carries her initials
+  ok(await api.put(`/api/mechanchos/${ids.mA}`, { title: 'Mrs.', firstInitial: 'R', shortName: 'Testone' }), 'initial');
+  const tr = ok(await api.get('/api/students/tracker'), 'tracker').meetings;
+  assert.equal(tr[ids.s1][0].other, undefined, 'own Mechaneches: no initials');
+  assert.equal(tr[ids.s3][0].other, 'RT');
+  assert.equal(tr[ids.s3][0].otherName, 'Mrs. Testone');
 });
 
 test('last-minute changes: move, take off, replace, change the Mechaneches, change the time', async () => {
@@ -232,6 +246,7 @@ test('Excel: export everything, import it back = no changes', async () => {
   const changes = ['mechanchos', 'rooms', 'students'].flatMap(k => [...(p[k]?.add || []), ...(p[k]?.update || [])]);
   assert.deepEqual(changes, [], 'export -> re-import changes nothing');
   assert.equal(p.students.unchanged, 4);
+  assert.deepEqual(p.mechanchos.update, []);
   assert.equal(p.students.missing.length, 0);
   assert.equal(p.mechanchos.unchanged, 2);
   assert.equal(p.rooms.unchanged, 2);

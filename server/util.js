@@ -22,6 +22,17 @@ export const nameKey = (...parts) => parts.map(p => clean(p).toLowerCase()).join
 
 const TITLE_RE = /^(mrs|mr|ms|miss|mrs?s|rebbetzin|rebbitzen|rebbetzen|rabbi|morah|moreh|dr)\.?\s+/i;
 /** "Mrs. Levy" -> "Levy", "Rebbetzin Katz" -> "Katz" */
+/** The title part of a printed name: titleOf('Mrs. Levy', 'Levy') = 'Mrs.' */
+export function titleOf(display, short) {
+  const d = clean(display), s = clean(short);
+  if (s && d.length > s.length && d.toLowerCase().endsWith(' ' + s.toLowerCase())) return d.slice(0, d.length - s.length).trim();
+  const m = TITLE_RE.exec(d);
+  return m ? m[0].trim() : '';
+}
+
+/** Printed name from title + last name: 'Mrs.' + 'Levy' = 'Mrs. Levy' */
+export const printedName = (title, last) => [clean(title), clean(last)].filter(Boolean).join(' ');
+
 export function stripTitle(name) {
   let s = clean(name);
   while (TITLE_RE.test(s)) s = s.replace(TITLE_RE, '');

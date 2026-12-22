@@ -660,7 +660,9 @@ th { font-weight: 600; }
 .tr-dates { display: flex; flex-wrap: wrap; gap: 4px; }
 .td { display: inline-block; padding: 0 5px; border: 1px solid var(--border, #dde3ea); border-radius: 4px; font-size: 14px; white-space: nowrap; }
 .td-rs { color: #c00000; border-color: #efc1bc; background: #fdeeec; }
-.td-done { background: #fff3a8; border-color: #ecd76a; }
+.td-done { background: #dcf3e2; border-color: #9fd3ad; }
+.td-other { background: #fff3a8; border-color: #ecd76a; }
+.td-who { font-size: 12px; color: #6b5d00; }
 .td-q { color: #667085; border-color: #d0d5dd; background: #f2f4f7; }
 .td-booked { color: var(--primary, #1f5fae); border-style: dashed; border-color: #9dbbe0; }
 .tracker-legend { margin: 10px 14px; }
@@ -762,3 +764,6 @@ table.health td { padding: 4px 18px 4px 0; border: none; }
 .health-list li { margin: 3px 0; word-break: break-word; }
 
 .week-links { margin-top: 30px; display: flex; gap: 24px; }
+.mech-name-row > .field:nth-child(1) { flex: 1 1 120px; }
+.mech-name-row > .field:nth-child(2) { flex: 0 1 110px; min-width: 90px; }
+.mech-name-row > .field:nth-child(3) { flex: 2 1 200px; }

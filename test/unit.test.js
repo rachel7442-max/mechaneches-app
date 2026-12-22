@@ -1,7 +1,7 @@
 // Small pieces that need no server: times, days, dates, the SQLite -> PostgreSQL translator, the time guess.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeTime, formatTime, parseDay, stripTitle, intOrNull, nameKey } from '../server/util.js';
+import { normalizeTime, formatTime, parseDay, stripTitle, intOrNull, nameKey, titleOf, printedName } from '../server/util.js';
 import { isIsoDate, addDays, sundayOf, daysBetween, dayOfWeek, parseMonthDay, nearestDate } from '../server/dates.js';
 import { toPg } from '../server/pg-translate.js';
 import { guessTime, shortTime } from '../src/api.js';
@@ -38,6 +38,12 @@ test('names: titles stripped, whole-name keys', () => {
   assert.equal(stripTitle('Rebbetzin  Testtwo'), 'Testtwo');
   assert.equal(stripTitle('Testthree'), 'Testthree');
   assert.equal(nameKey(' Alpha ', 'BETA'), 'alpha|beta');
+  assert.equal(titleOf('Mrs. Testone', 'Testone'), 'Mrs.');
+  assert.equal(titleOf('Rebbetzin Testone', 'testone'), 'Rebbetzin');
+  assert.equal(titleOf('Testone', 'Testone'), '');
+  assert.equal(titleOf('Morah Other', 'Testone'), 'Morah');
+  assert.equal(printedName('Mrs.', 'Testone'), 'Mrs. Testone');
+  assert.equal(printedName('', 'Testone'), 'Testone');
   assert.equal(intOrNull('7'), 7);
   assert.equal(intOrNull(''), null);
   assert.equal(intOrNull('x'), null);

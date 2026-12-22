@@ -38,11 +38,11 @@ function mechanchosSheet(wb) {
   const rows = all(`SELECT m.*, (SELECT COUNT(*) FROM students s WHERE s.mechaneches_id = m.id AND s.active = 1) AS n
     FROM mechanchos m ORDER BY m.short_name COLLATE NOCASE`);
   addSheet(wb, 'Mechanchos', [
-    { header: 'Short Name', key: 'short', width: 16 }, { header: 'Display Name', key: 'display', width: 24 },
+    { header: 'Short Name', key: 'short', width: 16 }, { header: 'First Initial', key: 'initial', width: 12 }, { header: 'Display Name', key: 'display', width: 24 },
     { header: 'Phone', key: 'phone', width: 16 }, { header: 'Email', key: 'email', width: 28 },
     { header: 'Notes', key: 'notes', width: 36 }, { header: 'Active', key: 'active', width: 9 },
     { header: 'Active Students', key: 'n', width: 16 },
-  ], rows.map(m => ({ short: m.short_name, display: m.display_name, phone: m.phone, email: m.email, notes: m.notes, active: yesNo(m.active), n: m.n })));
+  ], rows.map(m => ({ short: m.short_name, initial: m.first_initial, display: m.display_name, phone: m.phone, email: m.email, notes: m.notes, active: yesNo(m.active), n: m.n })));
 }
 
 function roomsSheet(wb) {

@@ -49,7 +49,7 @@ export default function Reports() {
 
       <div className="tabs no-print">
         <button className={kind === 'payroll' ? 'active' : ''} onClick={() => setKind('payroll')}>Payroll</button>
-        <button className={kind === 'meetings' ? 'active' : ''} onClick={() => setKind('meetings')}>Meetings</button>
+        <button className={kind === 'meetings' ? 'active' : ''} onClick={() => setKind('meetings')}>Attendance</button>
       </div>
 
       <div className="toolbar no-print">
@@ -78,7 +78,7 @@ export default function Reports() {
         </>}
       </div>
 
-      <div className="report-title">{kind === 'payroll' ? 'Payroll' : 'Meetings'} · {shortDate(from)} – {shortDate(to)}, {to.slice(0, 4)}</div>
+      <div className="report-title">{kind === 'payroll' ? 'Payroll' : 'Attendance'} · {shortDate(from)} – {shortDate(to)}, {to.slice(0, 4)}</div>
       {kind === 'payroll' ? <Payroll url={url} /> : <Meetings url={url} />}
     </>
   );
@@ -151,12 +151,10 @@ function Meetings({ url }) {
     <div className="card tight">
       <div className="table-wrap">
         <table>
-          <thead><tr><th>Date</th><th>Period</th><th>Name</th><th>Class</th><th>Mechaneches</th><th>Met with</th><th>Status</th></tr></thead>
+          <thead><tr><th>Date</th><th>Time</th><th>Period</th><th>Name</th><th>Class</th><th>Status</th></tr></thead>
           <tbody>{data.meetings.map(m => (
             <tr key={m.id}>
-              <td>{shortDate(m.date)}</td><td>{m.period}</td><td>{m.studentName}</td><td>{m.className}</td>
-              <td>{m.assignedName || '—'}</td>
-              <td>{m.metWith}{m.isRequest ? ' *' : ''}</td>
+              <td>{shortDate(m.date)}</td><td>{formatTime(m.time)}</td><td>{m.period}</td><td>{m.studentName}</td><td>{m.className}</td>
               <td><span className={`badge ${STATUS[m.status]?.cls || ''}`}>{STATUS[m.status]?.label || m.status}</span>
                 {(m.status === 'rs' || m.status === 'rsa') && m.rsReason && <span className="muted small-text"> {RS_REASONS[m.rsReason]}</span>}</td>
             </tr>

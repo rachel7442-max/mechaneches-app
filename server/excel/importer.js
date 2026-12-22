@@ -3,7 +3,7 @@
 // and the app's own exports (sheets "Students", "Mechanchos", "Rooms", "Template Slots").
 import ExcelJS from 'exceljs';
 import { all, run, get, transaction } from '../db.js';
-import { clean, stripTitle, parseDay, normalizeTime, DAYS } from '../util.js';
+import { clean, stripTitle, titleOf, parseDay, normalizeTime, DAYS } from '../util.js';
 import { bad } from '../http.js';
 import { parseMonthDay, nearestDate, sundayOf, addDays, today } from '../dates.js';
 import { attachMeetings } from '../scheduling.js';
@@ -313,7 +313,7 @@ export async function parseWorkbook(buffer) {
         const short = stripTitle(get(row, 'shortname'));
         if (!short) continue;
         out.mechanchos.push({
-          short, display: get(row, 'displayname') || '', phone: get(row, 'phone'), email: get(row, 'email'),
+          short, display: get(row, 'displayname') || '', initial: get(row, 'firstinitial'), phone: get(row, 'phone'), email: get(row, 'email'),
           notes: col(c, 'notes') ? String(raw(row.getCell(col(c, 'notes')).value) ?? '').trim() : undefined,
           active: col(c, 'active') ? parseActive(row.getCell(col(c, 'active')).value) : null, row: r,
         });
@@ -376,7 +376,7 @@ export function buildPlan(parsed, options = {}) {
     for (const [f, v] of Object.entries(fields)) if (v !== undefined && v !== null && v !== '' && cur[f] === undefined) cur[f] = v;
     wantMech.set(k, cur);
   };
-  for (const m of parsed.mechanchos || []) noteMech(m.short, { display: m.display, phone: m.phone, email: m.email, notes: m.notes, active: m.active });
+  for (const m of parsed.mechanchos || []) noteMech(m.short, { display: m.display, initial: m.initial, phone: m.phone, email: m.email, notes: m.notes, active: m.active });
   if (options.importTemplates !== false) {
     for (const slots of Object.values(parsed.templates || {})) for (const s of slots) noteMech(s.mechShort, { display: s.mechDisplay });
   }
@@ -389,7 +389,7 @@ export function buildPlan(parsed, options = {}) {
     const cur = dbMech.get(k);
     if (!cur) {
       if (!w.display) noTitle.push(w.short);
-      plan.mechanchos.add.push({ short: w.short, display: w.display || `Mrs. ${w.short}`, phone: w.phone || '', email: w.email || '', notes: w.notes || '', active: w.active ?? 1 });
+      plan.mechanchos.add.push({ short: w.short, display: w.display || `Mrs. ${w.short}`, initial: w.initial || '', phone: w.phone || '', email: w.email || '', notes: w.notes || '', active: w.active ?? 1 });
       continue;
     }
     const changes = {}; const desc = [];
@@ -399,6 +399,7 @@ export function buildPlan(parsed, options = {}) {
       }
     };
     cmp('display', 'display_name', 'Display name');
+    cmp('initial', 'first_initial', 'First initial');
     cmp('phone', 'phone', 'Phone'); cmp('email', 'email', 'Email'); cmp('notes', 'notes', 'Notes');
     if (w.active !== undefined && w.active !== null && w.active !== cur.active) { changes.active = w.active; desc.push(w.active ? 'Reactivated' : 'Deactivated'); }
     if (desc.length) plan.mechanchos.update.push({ id: cur.id, name: cur.short_name, changes, desc });
@@ -537,10 +538,13 @@ export function applyPlan(parsed, plan, options = {}) {
   return transaction(() => {
     const now = "datetime('now')";
     for (const m of plan.mechanchos.add) {
-      run('INSERT INTO mechanchos (short_name, display_name, phone, email, notes, active) VALUES (?, ?, ?, ?, ?, ?)',
-        m.short, m.display, m.phone, m.email, m.notes, m.active);
+      run('INSERT INTO mechanchos (short_name, display_name, phone, email, notes, active, title, first_initial) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        m.short, m.display, m.phone, m.email, m.notes, m.active, titleOf(m.display, m.short), m.initial || '');
     }
-    for (const u of plan.mechanchos.update) updateRow('mechanchos', u.id, u.changes);
+    for (const u of plan.mechanchos.update) {
+      const changes = u.changes.display_name ? { ...u.changes, title: titleOf(u.changes.display_name, u.name) } : u.changes;
+      updateRow('mechanchos', u.id, changes);
+    }
     for (const r of plan.rooms.add) run('INSERT INTO rooms (name, restrictions, active) VALUES (?, ?, ?)', r.name, r.restrictions, r.active);
     for (const u of plan.rooms.update) updateRow('rooms', u.id, u.changes);
 
@@ -622,7 +626,7 @@ export function applyPlan(parsed, plan, options = {}) {
 }
 
 const UPDATABLE = {
-  mechanchos: ['display_name', 'phone', 'email', 'notes', 'active'],
+  mechanchos: ['display_name', 'title', 'first_initial', 'phone', 'email', 'notes', 'active'],
   rooms: ['restrictions', 'active'],
   students: ['class_name', 'mechaneches_id', 'active'],
 };

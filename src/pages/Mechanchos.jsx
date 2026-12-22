@@ -12,7 +12,7 @@ export default function Mechanchos() {
   if (!data) return <Loading />;
   const list = data.mechanchos.filter(m =>
     (status === 'all' || (status === 'active' ? m.active : !m.active)) &&
-    matches(search, m.shortName, m.displayName, m.phone, m.email));
+    matches(search, m.shortName, m.displayName, m.firstInitial, m.phone, m.email));
 
   return (
     <>
@@ -36,10 +36,12 @@ export default function Mechanchos() {
       <div className="card tight">
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Mechaneches</th><th>Phone</th><th>Email</th><th>Students</th><th>Weekly slots</th><th>Status</th></tr></thead>
+            <thead><tr><th>Title</th><th>First initial</th><th>Last name</th><th>Phone</th><th>Email</th><th>Students</th><th>Weekly slots</th><th>Status</th></tr></thead>
             <tbody>
               {list.map(m => (
                 <tr key={m.id} className={`clickable${m.active ? '' : ' inactive'}`} onClick={() => setEditing(m)}>
+                  <td>{m.title}</td>
+                  <td>{m.firstInitial ? `${m.firstInitial}.` : ''}</td>
                   <td><strong>{m.shortName}</strong></td>
                   <td>{m.phone}</td>
                   <td>{m.email}</td>
@@ -61,9 +63,8 @@ export default function Mechanchos() {
 
 function MechForm({ mech, onClose, onSaved }) {
   const isNew = !mech.id;
-  const [titleTouched, setTitleTouched] = useState(false); // new Mechaneches: printed name follows "Mrs. <short name>" until edited
   const [form, set] = useForm({
-    shortName: mech.shortName || '', displayName: mech.displayName || '', phone: mech.phone || '',
+    title: isNew ? 'Mrs.' : mech.title || '', firstInitial: mech.firstInitial || '', shortName: mech.shortName || '', phone: mech.phone || '',
     email: mech.email || '', notes: mech.notes || '', active: isNew ? true : !!mech.active,
   });
   const { busy, error, save } = useSaver();
@@ -94,11 +95,11 @@ function MechForm({ mech, onClose, onSaved }) {
       <form onSubmit={submit}>
         <ErrorBox error={error} />
         {!isNew && !mech.active && <div className="warn-box">This Mechaneches is inactive.</div>}
-        <div className="row">
-          <div className="field"><label>Mechaneches<input value={form.shortName} onChange={e => { const v = e.target.value; set('shortName')(v); if (isNew && !titleTouched) set('displayName')(v.trim() ? `Mrs. ${v.trim()}` : ''); }} placeholder="e.g. Levy" required /></label>
-            <div className="hint">Used in lists and in the Excel "Mechaneches" column.</div></div>
-          <div className="field"><label>Name on printouts<input value={form.displayName} onChange={e => { setTitleTouched(true); set('displayName')(e); }} placeholder="e.g. Mrs. Levy" /></label>
-            <div className="hint">Used on printouts and passes.</div></div>
+        <div className="row mech-name-row">
+          <div className="field"><label>Title<input value={form.title} onChange={set('title')} list="mech-titles" placeholder="Mrs." /></label></div>
+          <div className="field"><label>First initial<input value={form.firstInitial} onChange={set('firstInitial')} maxLength={3} placeholder="R" /></label></div>
+          <div className="field"><label>Last name<input value={form.shortName} onChange={set('shortName')} placeholder="Levy" required /></label></div>
+          <datalist id="mech-titles">{['Mrs.', 'Rebbetzin', 'Morah', 'Ms.', 'Miss', 'Mr.', 'Rabbi', 'Dr.'].map(t => <option key={t} value={t} />)}</datalist>
         </div>
         <div className="row">
           <div className="field"><label>Phone<input value={form.phone} onChange={set('phone')} /></label></div>
@@ -119,7 +120,7 @@ function MechForm({ mech, onClose, onSaved }) {
               </table>
             </div>
           ) : <p className="muted">No active students are assigned.</p>}
-          <p style={{ marginTop: 8 }}><a href={`#/students?mech=${mech.id}`} onClick={onClose}>Open these students in the Students page →</a></p>
+          <p style={{ marginTop: 8 }}><a href={`#/students?mech=${mech.id}`} onClick={onClose}>Open these girls in the Meeting Tracker →</a></p>
 
           <h3 style={{ marginTop: 18 }}>Weekly template slots ({detail.slots.length})</h3>
           {detail.slots.length ? (

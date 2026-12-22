@@ -4,7 +4,7 @@ import { today } from '../dates.js';
 import { currentYearStart } from '../years.js';
 import { bad, notFound, readBody } from '../http.js';
 import { parseClassList, fullKey } from '../excel/importer.js';
-import { clean, requireText, toBool, intOrNull, stripTitle } from '../util.js';
+import { clean, requireText, toBool, intOrNull, stripTitle, titleOf, printedName } from '../util.js';
 
 const STUDENT_SELECT = `SELECT s.id, s.first_name AS firstName, s.last_name AS lastName, s.class_name AS className,
   s.mechaneches_id AS mechanechesId, m.short_name AS mechanechesName, m.display_name AS mechanechesDisplayName,
@@ -17,7 +17,7 @@ const STUDENT_SELECT = `SELECT s.id, s.first_name AS firstName, s.last_name AS l
   FROM students s LEFT JOIN mechanchos m ON m.id = s.mechaneches_id`;
 const STUDENT_ORDER = ' ORDER BY s.last_name COLLATE NOCASE, s.first_name COLLATE NOCASE, s.id';
 
-const MECH_SELECT = `SELECT m.id, m.short_name AS shortName, m.display_name AS displayName, m.phone, m.email, m.notes, m.active,
+const MECH_SELECT = `SELECT m.id, m.short_name AS shortName, m.display_name AS displayName, m.title, m.first_initial AS firstInitial, m.phone, m.email, m.notes, m.active,
   (SELECT COUNT(*) FROM students s WHERE s.mechaneches_id = m.id AND s.active = 1) AS studentCount,
   (SELECT COUNT(*) FROM template_slots t WHERE t.mechaneches_id = m.id) AS slotCount
   FROM mechanchos m`;
@@ -51,9 +51,12 @@ function warnDuplicateStudent(first, last, exceptId = 0) {
 }
 
 function mechFields(body) {
-  const shortName = requireText(body.shortName, 'Short name');
-  return [shortName, clean(body.displayName) || shortName, clean(body.phone), clean(body.email),
-    String(body.notes ?? '').trim(), body.active === undefined ? 1 : toBool(body.active)];
+  const shortName = requireText(body.shortName, 'Last name');
+  // USER (Dec 2026): Title + first initial + last name; the printed name is "Title Lastname" (e.g. "Mrs. Levy").
+  const title = body.title === undefined ? titleOf(body.displayName, shortName) : clean(body.title);
+  const initial = clean(body.firstInitial).replace(/\.+$/, '').slice(0, 3);
+  return [shortName, printedName(title, shortName), clean(body.phone), clean(body.email),
+    String(body.notes ?? '').trim(), body.active === undefined ? 1 : toBool(body.active), title, initial];
 }
 
 export default function register(r) {
@@ -84,9 +87,18 @@ export default function register(r) {
   // Students page = like the Master Grid's Meeting Tracker: every girl's meetings this school year (oldest first), one query.
   r.get('/api/students/tracker', () => {
     const meetings = {};
-    for (const m of all(`SELECT id, student_id AS sid, meeting_date AS date, actual_date AS actual, status, rs_reason AS rsReason, rs_note AS rsNote
-      FROM meetings WHERE student_id IS NOT NULL AND meeting_date >= ? ORDER BY meeting_date, start_time, id`, currentYearStart())) {
-      (meetings[m.sid] ??= []).push({ id: m.id, date: m.status === 'completed' && m.actual ? m.actual : m.date, status: m.status, rsReason: m.rsReason, rsNote: m.rsNote });
+    // USER (Dec 2026): a meeting with a different Mechaneches than her own shows that teacher's initials ("RF").
+    for (const m of all(`SELECT m.id, m.student_id AS sid, m.meeting_date AS date, m.actual_date AS actual, m.status, m.rs_reason AS rsReason,
+      m.rs_note AS rsNote, m.is_request AS isRequest, m.mechaneches_id AS mid, m.assigned_mechaneches_id AS aid, m.mechaneches_name AS mname,
+      me.first_initial AS fi, me.short_name AS last, me.display_name AS display
+      FROM meetings m LEFT JOIN mechanchos me ON me.id = m.mechaneches_id
+      WHERE m.student_id IS NOT NULL AND m.meeting_date >= ? ORDER BY m.meeting_date, m.start_time, m.id`, currentYearStart())) {
+      const other = !!m.isRequest || (m.mid != null && m.aid != null && m.mid !== m.aid);
+      const last = m.last || stripTitle(m.mname);
+      (meetings[m.sid] ??= []).push({
+        id: m.id, date: m.status === 'completed' && m.actual ? m.actual : m.date, status: m.status, rsReason: m.rsReason, rsNote: m.rsNote,
+        ...(other ? { other: `${(m.fi || '').slice(0, 1)}${last.slice(0, 1)}`.toUpperCase(), otherName: m.display || m.mname } : {}),
+      });
     }
     return { meetings, today: today() };
   });
@@ -128,7 +140,7 @@ export default function register(r) {
       const short = clean(stripTitle(name));
       if (!short) return null;
       const m = get('SELECT id FROM mechanchos WHERE short_name = ? COLLATE NOCASE', short);
-      return m ? m.id : run("INSERT INTO mechanchos (short_name, display_name, phone, email, notes, active) VALUES (?, ?, '', '', '', 1)",
+      return m ? m.id : run("INSERT INTO mechanchos (short_name, display_name, phone, email, notes, active, title) VALUES (?, ?, '', '', '', 1, 'Mrs.')",
         short, `Mrs. ${short}`).lastInsertRowid;
     };
     const changes = Array.isArray(body.changes) ? body.changes : [];
@@ -176,8 +188,8 @@ export default function register(r) {
 
   r.post('/api/mechanchos', ({ body }) => {
     const f = mechFields(body);
-    if (get('SELECT id FROM mechanchos WHERE short_name = ? COLLATE NOCASE', f[0])) throw bad(`A Mechaneches with the short name "${f[0]}" already exists.`);
-    const id = run('INSERT INTO mechanchos (short_name, display_name, phone, email, notes, active) VALUES (?, ?, ?, ?, ?, ?)', ...f).lastInsertRowid;
+    if (get('SELECT id FROM mechanchos WHERE short_name = ? COLLATE NOCASE', f[0])) throw bad(`A Mechaneches with the last name "${f[0]}" already exists.`);
+    const id = run('INSERT INTO mechanchos (short_name, display_name, phone, email, notes, active, title, first_initial) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', ...f).lastInsertRowid;
     return { mechaneches: get(MECH_SELECT + ' WHERE m.id = ?', id) };
   });
 
@@ -185,8 +197,8 @@ export default function register(r) {
     const id = Number(params.id);
     if (!get('SELECT id FROM mechanchos WHERE id = ?', id)) throw notFound('Mechaneches not found.');
     const f = mechFields(body);
-    if (get('SELECT id FROM mechanchos WHERE short_name = ? COLLATE NOCASE AND id <> ?', f[0], id)) throw bad(`Another Mechaneches already has the short name "${f[0]}".`);
-    run(`UPDATE mechanchos SET short_name = ?, display_name = ?, phone = ?, email = ?, notes = ?, active = ?,
+    if (get('SELECT id FROM mechanchos WHERE short_name = ? COLLATE NOCASE AND id <> ?', f[0], id)) throw bad(`Another Mechaneches already has the last name "${f[0]}".`);
+    run(`UPDATE mechanchos SET short_name = ?, display_name = ?, phone = ?, email = ?, notes = ?, active = ?, title = ?, first_initial = ?,
       updated_at = datetime('now') WHERE id = ?`, ...f, id);
     return { mechaneches: get(MECH_SELECT + ' WHERE m.id = ?', id) };
   });

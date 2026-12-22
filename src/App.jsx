@@ -22,12 +22,11 @@ import Data from './pages/Data.jsx';
 // Pages, in sidebar order. Later stages add Meeting Tracker, Notes, Publishing, Reports.
 const PAGES = [
   { path: 'dashboard', label: 'Dashboard', icon: 'home', component: Dashboard },
-  { section: 'Scheduling' },
   { path: 'weeks', label: 'Weekly Scheduling', icon: 'calendar', component: Weeks },
   { path: 'publish', label: 'Print', icon: 'print', component: PublishHome, hidden: true }, // user: print from each week in Weekly Scheduling
   { path: 'notes', label: 'Notes', icon: 'file', component: Notes },
-  { section: 'Data Management' },
-  { path: 'students', label: 'Students', icon: 'students', component: Students },
+  { section: 'Data' },
+  { path: 'students', label: 'Meeting Tracker', icon: 'students', component: Students },
   { path: 'data', label: 'Data', icon: 'import', component: Data },
   { path: 'reports', label: 'Reports', icon: 'database', component: Reports },
   { path: 'mechanchos', label: 'Mechanchos', icon: 'mechanchos', component: Mechanchos, hidden: true }, // reached from Settings
