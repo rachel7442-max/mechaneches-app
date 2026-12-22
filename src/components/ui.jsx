@@ -8,8 +8,19 @@ import { onDataChange } from '../live.js';
  * each other's changes. Only the newest answer counts (a slow older one can't overwrite it). If a REload fails (a short
  * network hiccup), the screen keeps what it shows and a small message appears, instead of the page turning into an error.
  */
+// Speed (USER, Dec 2026 "the app is slow"): the last answer of every screen is remembered in this tab, so going back to a
+// screen shows it AT ONCE; the fresh answer is fetched at the same time and replaces it a moment later.
+const remembered = new Map();
+function remember(url, d) {
+  remembered.delete(url); remembered.set(url, d);
+  if (remembered.size > 60) remembered.delete(remembered.keys().next().value); // keep the 60 most recent screens
+}
+
 export function useLoad(url) {
-  const [data, setData] = useState(null);
+  const [data, setDataState] = useState(() => (url && remembered.get(url)) || null);
+  const setData = useCallback(d => {
+    setDataState(prev => { const v = typeof d === 'function' ? d(prev) : d; if (url && v) remember(url, v); return v; });
+  }, [url]);
   const [error, setError] = useState('');
   const latest = useRef(0);
   const hasData = useRef(false);
@@ -19,7 +30,7 @@ export function useLoad(url) {
     try {
       const d = await api.get(url);
       if (n !== latest.current) return; // a newer request was sent meanwhile
-      hasData.current = true; setData(d); setError('');
+      hasData.current = true; remember(url, d); setDataState(d); setError('');
     } catch (e) {
       if (n !== latest.current) return;
       if (hasData.current) toast(`Couldn't refresh: ${e.message}`);
@@ -27,7 +38,9 @@ export function useLoad(url) {
     }
   }, [url]);
   useEffect(() => {
-    hasData.current = false;
+    const known = url && remembered.get(url);
+    hasData.current = !!known;
+    if (known) setDataState(known); // show the remembered answer now, the fresh one follows
     reload();
     const onFocus = () => reload();
     window.addEventListener('focus', onFocus);

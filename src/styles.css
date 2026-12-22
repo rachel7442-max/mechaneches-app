@@ -662,7 +662,7 @@ th { font-weight: 600; }
 .td-rs { color: #c00000; border-color: #efc1bc; background: #fdeeec; }
 .td-done { background: #dcf3e2; border-color: #9fd3ad; }
 .td-other { background: #fff3a8; border-color: #ecd76a; }
-.td-who { font-size: 12px; color: #6b5d00; }
+.td-who { font-size: 13px; font-weight: 600; color: #7a5200; margin-left: 2px; }
 .td-q { color: #667085; border-color: #d0d5dd; background: #f2f4f7; }
 .td-booked { color: var(--primary, #1f5fae); border-style: dashed; border-color: #9dbbe0; }
 .tracker-legend { margin: 10px 14px; }
@@ -767,3 +767,13 @@ table.health td { padding: 4px 18px 4px 0; border: none; }
 .mech-name-row > .field:nth-child(1) { flex: 1 1 120px; }
 .mech-name-row > .field:nth-child(2) { flex: 0 1 110px; min-width: 90px; }
 .mech-name-row > .field:nth-child(3) { flex: 2 1 200px; }
+
+/* Meeting Tracker (USER, Dec 2026): title, buttons and filters stay put; only the table scrolls */
+@media (min-width: 861px) {
+  .main:has(.tracker-page) { padding-bottom: 10px; }
+  .tracker-page { display: flex; flex-direction: column; height: calc(100vh - 34px); min-height: 420px; }
+  .tracker-page > .page-head, .tracker-page > .toolbar { flex: none; }
+  .tracker-card { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-bottom: 0; }
+  .tracker-scroll { flex: 1; min-height: 0; overflow: auto; }
+  .tracker-scroll .students-count { margin: 0 14px 12px; }
+}

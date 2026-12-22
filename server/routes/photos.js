@@ -30,16 +30,23 @@ function savePhoto(studentId, photo) {
 // '' = colour (login page), print = black and white (printouts), light = white on transparent (sidebar)
 const LOGO_KEYS = { '': 'school_logo', print: 'school_logo_print', light: 'school_logo_light' };
 
+const logos = new Map(); // logo kind -> { type, buf }
+
 export default function register(r) {
   // The school logo (app + every printout). Kept with the data (not in the program files: the GitHub page is public).
+  // The logos never change in the app (USER: no change option), so they are read once and the browser keeps them a day.
   r.get('/api/logo', ({ res, query }) => {
     const key = LOGO_KEYS[query.get('kind') || ''] || LOGO_KEYS[''];
-    const v = get(`SELECT value FROM app_settings WHERE key IN (?, 'school_logo') ORDER BY key = 'school_logo', key LIMIT 1`, key)?.value;
-    const m = /^data:(image\/(?:png|jpeg));base64,(.+)$/.exec(v || '');
-    if (!m) throw notFound('No logo.');
-    const buf = Buffer.from(m[2], 'base64');
-    res.writeHead(200, { 'Content-Type': m[1], 'Content-Length': buf.length, 'Cache-Control': 'no-cache' });
-    res.end(buf);
+    let logo = logos.get(key);
+    if (!logo) {
+      const v = get(`SELECT value FROM app_settings WHERE key IN (?, 'school_logo') ORDER BY key = 'school_logo', key LIMIT 1`, key)?.value;
+      const m = /^data:(image\/(?:png|jpeg));base64,(.+)$/.exec(v || '');
+      if (!m) throw notFound('No logo.');
+      logo = { type: m[1], buf: Buffer.from(m[2], 'base64') };
+      logos.set(key, logo);
+    }
+    res.writeHead(200, { 'Content-Type': logo.type, 'Content-Length': logo.buf.length, 'Cache-Control': 'public, max-age=86400' });
+    res.end(logo.buf);
   }, { public: true });
 
   // Step 1: upload the picture page -> every picture with the girl it belongs to (or none). Nothing is saved yet.

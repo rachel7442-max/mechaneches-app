@@ -277,8 +277,9 @@ Mechaneches on meeting rows).
   meeting dates this school year across the row, oldest first (GET /api/students/tracker, one query): GREEN = happened,
   YELLOW = happened with ANOTHER Mechaneches (is_request or mechaneches_id <> assigned; her initials after the date, first
   initial + last-name initial, e.g. "Oct 27 RB", full name in the tooltip; initials also on RS/booked dates),
-  red "RS" (reason in tooltip), grey "?" = past but not marked, dashed blue = booked (future). No Mechaneches colours (user).
-  Narrow fixed Name/Class/Mechaneches columns so ~8 dates fit on one line. Click a row = edit her. Sort/filter kept.
+  red = did not happen (no "RS" text, USER; reason in tooltip), grey "?" = past but not marked, dashed blue = booked (future). No Mechaneches colours (user).
+  Narrow fixed Name/Class/Mechaneches columns so ~8 dates fit on one line. Only the TABLE scrolls (title, buttons, filters, column headings
+  stay on screen; colour key + girl count at the END of the scroll; .tracker-page flex column, screens wider than 860px). Click a row = edit her. Sort/filter kept.
 
 ## Publishing (stage 4) — migration 004, server/publishing.js, src/pages/Print.jsx, Week.jsx PublishTab
 - USER REQUEST: the word "publish" is NOT shown anywhere. Sidebar / step 4 / buttons say "Print"; status `published` is shown
@@ -326,8 +327,11 @@ Mechaneches on meeting rows).
 - ANSWER MEMORY (server/cache.js, Dec 2026 "app is slow"): GET answers of the screens' data (CACHEABLE regex: dashboard,
   weeks…, students…, mechanchos, rooms, templates, notes, years) are remembered per URL and served with 0 queries. Cleared
   on ANY write by this server (index.js, before answering) and on every pg NOTIFY from another computer (live.js); while
-  LISTEN isn't connected nothing is cached; TTL 60 s. A new cacheable route must not depend on the user. Data written
-  outside requests (scripts) shows within 60 s. Browser: api.get shares identical requests in flight (getOnce).
+  LISTEN isn't connected nothing is cached; TTL 10 min. A new cacheable route must not depend on the user. Data written
+  outside requests (scripts) shows within 10 min (TTL, Dec 2026). Browser: api.get shares identical requests in flight (getOnce);
+  useLoad remembers the last answer per URL in the tab (60 screens) and shows it AT ONCE on revisit while the fresh answer loads
+  (stale-while-revalidate). Logos: read once into server memory, browser keeps them 1 day. /api/auth/status asks the user
+  count only until an account exists.
   /api/files uses octet_length(data) (LENGTH read the whole 18 MB file: 2.5 s).
 - Unreachable / paused: requests get 503 with a plain-English message (OFFLINE_MESSAGE); start-up retries every 30 s.
 - Live updates: any request that changed data (writeCount) -> `dataChanged(X-Tab-Id)` -> SSE to this server's browsers + pg_notify to the

@@ -40,7 +40,7 @@ export default function Students() {
   if (!data) return <Loading />;
 
   return (
-    <>
+    <div className="tracker-page">
       <div className="page-head">
         <div>
           <h1>Meeting Tracker</h1>
@@ -72,8 +72,8 @@ export default function Students() {
         </select>
       </div>
 
-      <div className="card tight">
-        <div className="table-wrap">
+      <div className="card tight tracker-card">
+        <div className="table-wrap tracker-scroll">
           <table className="students-table tracker-table">
             <colgroup><col style={{ width: 170 }} /><col style={{ width: 56 }} /><col style={{ width: 118 }} /><col /></colgroup>
             <thead><tr><th>Name</th><th>Class</th><th>Mechaneches</th><th>Meetings</th></tr></thead>
@@ -88,11 +88,11 @@ export default function Students() {
               ))}
             </tbody>
           </table>
-          <p className="muted small-text tracker-legend"><span className="td-done">happened</span> <span className="td-other">another Mechaneches</span> <span className="td-rs">RS</span> did not happen · <span className="td-q">?</span> not marked · <span className="td-booked">booked</span></p>
           {!shown.length && <div className="empty">{students.length ? 'No students match your search.' : 'No students yet. Add one, or import your Excel workbook.'}</div>}
+          <p className="muted small-text tracker-legend"><span className="td-done">Happened</span> <span className="td-other">Another Mechaneches</span> <span className="td-rs">Did Not Happen</span> · <span className="td-q">?</span> Not Marked · <span className="td-booked">Booked</span></p>
+          <p className="count students-count">{shown.length} student{shown.length === 1 ? '' : 's'}</p>
         </div>
       </div>
-      <p className="count students-count">{shown.length} student{shown.length === 1 ? '' : 's'}</p>
 
       {editing && (
         <StudentForm student={editing} mechanchos={mechanchos} classes={classes}
@@ -100,7 +100,7 @@ export default function Students() {
       )}
       {classesOpen && <SemesterForm students={students} classes={classes} mechanchos={mechanchos}
         onClose={() => setClassesOpen(false)} onSaved={() => { setClassesOpen(false); reload(); }} />}
-    </>
+    </div>
   );
 }
 
@@ -225,7 +225,7 @@ function TrackerDate({ m, today }) {
   if (m.status === 'completed') return <span className={`td ${m.other ? 'td-other' : 'td-done'}`} title={m.other ? `With ${m.otherName}` : undefined}>{d}</span>;
   if (m.status === 'rs' || m.status === 'rsa') {
     const why = [RS_REASONS[m.rsReason], m.rsNote].filter(Boolean).join(': ');
-    return <span className="td td-rs" title={why || 'Did not happen'}>{d} RS</span>;
+    return <span className="td td-rs" title={why || 'Did not happen'}>{d}</span>; // USER: red only, no "RS" text
   }
   if (m.date >= today) return <span className="td td-booked" title="Booked">{d}</span>;
   return <span className="td td-q" title="Not marked yet">{d} ?</span>;

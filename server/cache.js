@@ -4,7 +4,7 @@
 // (live.js hears it). While this computer can't hear the others, nothing is remembered. Safety net: 60 seconds.
 import { backend } from './db.js';
 
-const TTL = 60 * 1000;
+const TTL = 10 * 60 * 1000; // safety net only: every change clears it at once (here, or via NOTIFY from other computers)
 const answers = new Map();
 let hearingOthers = backend !== 'supabase'; // SQLite: this server is the only one that writes
 

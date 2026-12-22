@@ -9,10 +9,13 @@ import {
 } from '../auth.js';
 
 const userCount = () => get('SELECT COUNT(*) AS n FROM users').n;
+// Once there is an account there always is one (the last active user can't be deleted): no need to ask again.
+let hasUsers = false;
+const needsSetup = user => { if (user || hasUsers) return false; hasUsers = userCount() > 0; return !hasUsers; };
 const delay = ms => new Promise(r => setTimeout(r, ms));
 
 export default function register(r) {
-  r.get('/api/auth/status', ({ user }) => ({ needsSetup: userCount() === 0, user, restartNeeded: restartNeeded() }), { public: true });
+  r.get('/api/auth/status', ({ user }) => ({ needsSetup: needsSetup(user), user, restartNeeded: restartNeeded() }), { public: true });
 
   // First run only: create the first office account.
   r.post('/api/auth/setup', ({ body, setHeader }) => {
