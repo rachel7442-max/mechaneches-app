@@ -50,7 +50,7 @@ export function AvailabilityTab({ data, locked, onEdit, onAdd, onLoadDay, onDone
       </div>
       <SheetGrid title="Mechaneches Availability" subtitle={`Week of ${weekRange(week.weekStart)}`}
         columns={['Time', 'Mechaneches', 'Room']} colClasses={['sched-time', '', 'sched-room']}
-        note={<span className="legend-inline"><span className="lg lg-added" /> added this week <span className="lg lg-changed" /> changed this week <span className="lg lg-removed" /> not available this week (click to restore) <span className="booked-dot" /> booked</span>}
+        note={<span className="legend-inline"><span className="lg lg-added" /> Added This Week <span className="lg lg-changed" /> Changed This Week <span className="lg lg-removed" /> Not Available This Week (Click To Restore) <span className="booked-dot" /> Booked</span>}
         days={days.map(day => ({
           key: day.d, label: sheetDayShort(addDays(week.weekStart, day.d)),
           actions: !locked && <button className="small icon-only" title="Add a slot on this day" aria-label="Add a slot on this day" onClick={() => onAdd(day.d)}><Icon name="plus" size={14} /></button>,
