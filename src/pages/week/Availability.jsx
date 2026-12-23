@@ -43,7 +43,7 @@ export function AvailabilityTab({ data, locked, onEdit, onAdd, onLoadDay, onDone
   // A slot that was ADDED this week is deleted for good, so that asks first.
   const removeSlot = async (e, s) => {
     e.stopPropagation();
-    if (s.isAdded && !window.confirm(`Delete the ${formatTime(s.time)} slot of ${s.mechanechesName || 'this slot'}? It was added this week only.`)) return;
+    if (s.isAdded && !window.confirm(`Delete the ${formatTime(s.time)} slot${s.mechanechesName ? ` of ${s.mechanechesName}` : ''}? It was added this week only.`)) return;
     try { onChanged(await api.del(`/api/week-slots/${s.id}`)); toast(s.isAdded ? 'Slot deleted' : 'Slot removed for this week'); }
     catch (err) { toast(err.message); }
   };
@@ -51,7 +51,7 @@ export function AvailabilityTab({ data, locked, onEdit, onAdd, onLoadDay, onDone
   return (
     <>
       <div className="toolbar no-print">
-        {!locked && <button className="primary" onClick={() => onAdd(days.length ? days[days.length - 1].d : 0)}>+ Add a slot for this week</button>}
+        {!locked && <button className="primary" onClick={() => onAdd(Math.min(days.length ? days[days.length - 1].d : 0, 4))}>+ Add a slot for this week</button>}
         {!locked && <button onClick={onLoadDay}>Use another template for a day…</button>}
         <span className="count">{changes ? `${changes} change(s) for this week` : 'Same as the template'}</span>
       </div>

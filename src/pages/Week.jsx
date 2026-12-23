@@ -49,7 +49,9 @@ export default function Week({ id }) {
   };
   const deleteWeek = async () => {
     if (!window.confirm(`Delete the week of ${weekRange(week.weekStart)} and all its slots and bookings?`)) return;
-    try { await api.del(`/api/weeks/${week.id}`); toast('Week deleted'); window.location.replace('#/weeks'); } // replace: Back must not lead to the deleted week
+    try { await api.del(`/api/weeks/${week.id}`); toast('Week deleted');
+      // replace this history entry (Back must not lead to the deleted week) but keep its Back-arrow depth
+      history.replaceState({ ...(history.state || {}) }, '', '#/weeks'); window.dispatchEvent(new HashChangeEvent('hashchange')); }
     catch (e) { setErr(e.message); }
   };
 

@@ -167,6 +167,11 @@ test('last-minute changes: move, take off, replace, change the Mechaneches, chan
   // making a removed slot available again asks if its room was taken meanwhile (Testone was forced into Room 2)
   const tue = ok(await api.get(`/api/weeks/${ids.wFuture}`), 'week').slots.find(x => x.day === 2 && x.time === '13:10' && x.mechanechesId === ids.mB).id;
   ok(await api.del(`/api/week-slots/${tue}`), 'not available this week');
+  // ... and refuses if the same Mechaneches got another slot at that time meanwhile
+  const dup = ok(await api.post(`/api/weeks/${ids.wFuture}/slots`, { day: 2, period: '5', time: '13:10', mechanechesId: ids.mB, roomId: ids.r1 }), 'dup')
+    .slots.find(x => x.day === 2 && x.time === '13:10' && x.mechanechesId === ids.mB && x.id !== tue).id;
+  assert.equal((await api.post(`/api/week-slots/${tue}/restore`, { force: true })).status, 400, 'two slots at once refused');
+  ok(await api.del(`/api/week-slots/${dup}`), 'delete the duplicate');
   assert.equal((await api.post(`/api/week-slots/${tue}/restore`, {})).status, 409, 'restore into a used room asks first');
   ok(await api.post(`/api/week-slots/${tue}/restore`, { force: true }), 'restore forced');
   // Friday is allowed (USER, Dec 2026; shown only when it has meetings)
