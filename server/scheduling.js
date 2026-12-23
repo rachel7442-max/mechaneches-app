@@ -65,7 +65,7 @@ export function openWeek(weekStart, templateId, dayTemplates = {}) {
     run("UPDATE weeks SET template_id = ?, updated_at = datetime('now') WHERE id = ?", templateId, week.id);
   }
   let slots = 0;
-  for (let d = 0; d <= 4; d++) { // Sunday..Thursday
+  for (let d = 0; d <= 5; d++) { // Sunday..Friday
     const t = Number(dayTemplates[d]) || templateId;
     if (t !== templateId && !get('SELECT id FROM availability_templates WHERE id = ?', t)) throw bad('One of the chosen templates no longer exists.');
     slots += copyTemplateDay(week.id, t, d);

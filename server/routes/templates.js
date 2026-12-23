@@ -21,7 +21,7 @@ function requireTemplate(id) {
 
 function slotFields(body) {
   const day = intOrNull(body.day);
-  if (day === null || day < 0 || day > 4) throw bad('Please choose a day (Sunday to Thursday).');
+  if (day === null || day < 0 || day > 5) throw bad('Please choose a day (Sunday to Friday).');
   const mech = intOrNull(body.mechanechesId);
   if (mech !== null && !get('SELECT id FROM mechanchos WHERE id = ?', mech)) throw bad('That Mechaneches no longer exists.');
   const room = intOrNull(body.roomId);
@@ -34,7 +34,7 @@ function roomClash(templateId, [day, , time, , room], exceptId = 0, force) {
   if (!room || force) return;
   const other = get(`SELECT COALESCE(m.display_name, m.short_name, '') AS who, r.name AS room FROM template_slots s
     LEFT JOIN mechanchos m ON m.id = s.mechaneches_id LEFT JOIN rooms r ON r.id = s.room_id
-    WHERE s.template_id = ? AND s.day_of_week = ? AND s.start_time = ? AND s.room_id = ? AND s.id <> ? LIMIT 1`, templateId, day, time, room, exceptId);
+    WHERE s.template_id = ? AND s.day_of_week = ? AND s.start_time = ? AND s.room_id = ? AND s.id <> ? ORDER BY s.id LIMIT 1`, templateId, day, time, room, exceptId);
   if (other) throw new HttpError(409, 'Please confirm.', { needsConfirm: true,
     warnings: [`${other.room} is already used at this time${other.who ? ` by ${other.who}` : ''}.`] });
 }
@@ -85,7 +85,7 @@ export default function register(r) {
   r.post('/api/templates/:id/copy-day', ({ params, body }) => {
     const t = requireTemplate(params.id);
     const from = intOrNull(body.fromDay), to = intOrNull(body.toDay);
-    if (from === null || to === null || from < 0 || from > 4 || to < 0 || to > 4) throw bad('Please choose both days.');
+    if (from === null || to === null || from < 0 || from > 5 || to < 0 || to > 5) throw bad('Please choose both days.');
     if (from === to) throw bad('Please choose two different days.');
     const copied = transaction(() => {
       if (body.replace) run('DELETE FROM template_slots WHERE template_id = ? AND day_of_week = ?', t.id, to);

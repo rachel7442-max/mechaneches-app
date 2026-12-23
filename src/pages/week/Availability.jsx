@@ -40,9 +40,11 @@ export function AvailabilityTab({ data, locked, onEdit, onAdd, onLoadDay, onDone
   const days = SCHOOL_DAYS.map((name, d) => ({ d, slots: slots.filter(s => s.day === d) })).filter(x => x.slots.length);
   const changes = slots.filter(s => s.isAdded || s.isChanged || s.isRemoved).length;
   // USER (Dec 2026): a trash button on each slot = not available this week (crossed out, click it to restore).
+  // A slot that was ADDED this week is deleted for good, so that asks first.
   const removeSlot = async (e, s) => {
     e.stopPropagation();
-    try { onChanged(await api.del(`/api/week-slots/${s.id}`)); toast('Slot removed for this week'); }
+    if (s.isAdded && !window.confirm(`Delete the ${formatTime(s.time)} slot of ${s.mechanechesName || 'this slot'}? It was added this week only.`)) return;
+    try { onChanged(await api.del(`/api/week-slots/${s.id}`)); toast(s.isAdded ? 'Slot deleted' : 'Slot removed for this week'); }
     catch (err) { toast(err.message); }
   };
 
@@ -79,9 +81,9 @@ export function AvailabilityTab({ data, locked, onEdit, onAdd, onLoadDay, onDone
                 shortTime(s.time),
                 <span title={s.mechanechesDisplayName || ''}>{s.mechanechesName || <span className="badge amber">Not set</span>}{b && <span className="booked-dot" title={`Booked: ${b.studentName}`} />}</span>,
                 <span title={s.roomName || ''}>{shortRoom(s.roomName) || '—'}</span>,
-                ...(locked ? [] : [s.isRemoved ? '' : (
-                  <button className="slot-del" title="Remove this slot for this week" aria-label="Remove this slot for this week" onClick={e => removeSlot(e, s)}>
-                    <Icon name="trash" size={14} /></button>)]),
+                ...(locked ? [] : [s.isRemoved || b ? '' : ( // booked: move or remove her booking first (click the slot)
+                  <button className="slot-del" title={s.isAdded ? 'Delete this slot' : 'Not available this week'} aria-label={s.isAdded ? 'Delete this slot' : 'Not available this week'}
+                    onClick={e => removeSlot(e, s)}><Icon name="trash" size={14} /></button>)]),
               ],
             }, ...sep];
           }),
@@ -118,7 +120,7 @@ export function WeekSlotForm({ week, slot, slots = [], booked, mechanchos, rooms
     if (res) { toast(form.applyToTemplate ? 'Removed from this week and from the template' : 'Marked as not available this week'); onSaved(res); }
   };
   const restore = async () => {
-    const res = await save(() => api.post(`/api/week-slots/${slot.id}/restore`));
+    const res = await save(() => withConfirm(force => api.post(`/api/week-slots/${slot.id}/restore`, { force }), 'Make it available anyway?'));
     if (res) { toast('Slot is available again'); onSaved(res); }
   };
 

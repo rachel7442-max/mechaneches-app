@@ -80,10 +80,11 @@ START-APP-MAC.command    Mac double-click launcher
   already has that day; odd one-off times last. The time keeps following the period until the user types her own time.
   Hint "Usual time for period N". A week with NO slots (imported week, template not loaded) guesses from the week's template, else the biggest
   template. Dashboard shows "This week's time slots aren't loaded yet. Load the template" for such a week.
-- Days: `day_of_week` 0=Sunday … 4=Thursday. USER (Dec 2026): NO meetings on Friday — `SCHOOL_DAYS` (src/api.js) for every
-  day list/grid/choice, server accepts 0..4 only, week labels end Thursday. `DAYS` (still 6 names) is only for naming dates.
+- Days: `day_of_week` 0=Sunday … 5=Friday. USER (Dec 2026): Friday meetings ALLOWED again (was Sun–Thu only) — `SCHOOL_DAYS`
+  (src/api.js, Sun–Fri) for every day list/grid/choice, server accepts 0..5. Week labels still end Thursday.
   The schedule (Dashboard + week Schedule tab) AND the printed notice board always show Sun–Wed; empty days say
-  "No meetings today". THURSDAY only when it has meetings (USER, Dec 2026; always shown in "Edit this week" mode). Mechaneches pages print with 10mm @page margin + 8mm padding (Safari ignores @page margins).
+  "No meetings today". THURSDAY and FRIDAY (`OPTIONAL_DAYS`) only when they have meetings (always shown in "Edit this week"
+  mode). Availability/template grids show only days with slots. "+ Add slot" never suggests Friday. Mechaneches pages print with 10mm @page margin + 8mm padding (Safari ignores @page margins).
 - Mechaneches: `short_name` = LAST NAME (e.g. "Levy", unique, used in DATA TAB / Excel) + `title` ("Mrs.") + `first_initial`
   ("R", no dot) (USER Dec 2026, SQLite 011 / PG 010) + `display_name` = "Title Lastname" ("Mrs. Levy", printouts), always built
   from title + last name on save (`printedName`; `titleOf` reads the title back from a printed name for imports).
@@ -258,7 +259,9 @@ Mechaneches on meeting rows).
   her, that day, same room, next time of the period pattern (`nextSlotFor` in api.js: same period, else next period, else +15 min).
   No Print button on step 3 either (printing = step 4).
   Week slots (add/edit in Availability, last-minute add): same week + day + time + room as another slot = 409 confirm
-  ("Room 2 is already used at this time by …", `weekRoomClash`), like template slots.
+  ("Room 2 is already used at this time by …", `weekRoomClash`), like template slots. Also asked on "Change the time" and on
+  restoring a removed slot. Last-minute add with a girl: room + booking warnings come in ONE 409 (one "Save anyway?").
+  Trash: hidden on booked slots; on a slot ADDED this week it deletes for good, so it asks first.
 - Notice board printout (.board-paper): bigger text (.84rem), more row space, stronger lines, 6mm paper padding; time and
   teacher never wrap. Checked: fits one A4 landscape page.
 - Availability / template grids (internal): short Mechaneches name (title in tooltip), columns Time | Mechaneches | Room,

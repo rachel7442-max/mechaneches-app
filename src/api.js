@@ -54,8 +54,10 @@ export const api = {
 };
 
 export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']; // names (for dates)
-// USER (Dec 2026): meetings are only Sunday..Thursday - every day list/choice/grid uses this
-export const SCHOOL_DAYS = DAYS.slice(0, 5);
+// Every day list/choice/grid uses this. USER (Dec 2026): Friday too (was Sun..Thu); Thursday and Friday are only
+// SHOWN when they have meetings (OPTIONAL_DAYS).
+export const SCHOOL_DAYS = DAYS.slice(0, 6);
+export const OPTIONAL_DAYS = [4, 5];
 
 /** '13:10' -> '1:10 PM' */
 export function formatTime(t) {
@@ -69,7 +71,7 @@ export function formatTime(t) {
  *  The period's start = its most used time. Times on that 15-minute pattern come first, in order; a time this
  *  Mechaneches already has on that day is skipped (her 2nd meeting in period 1 gets 9:30). Odd one-off times
  *  (e.g. a single 10:30) are only used after that. Nothing free / unknown period = ''. */
-export function guessTime(slots, { period, day, mechanechesId, exceptId }) {
+export function guessTime(slots, { period, day, mechanechesId, exceptId, raw = false }) {
   const p = String(period ?? '').trim();
   if (!p) return '';
   const others = slots.filter(s => s.id !== exceptId && !s.isRemoved);
@@ -83,13 +85,11 @@ export function guessTime(slots, { period, day, mechanechesId, exceptId }) {
   const order = [...times.filter(onPattern), ...times.filter(t => !onPattern(t))];
   const taken = new Set(others.filter(s => mechanechesId && String(s.mechanechesId) === String(mechanechesId) && s.day === Number(day)).map(s => s.time));
   const t = order.find(x => !taken.has(x));
-  return t ? shortTime(t) : '';
+  return t ? (raw ? t : shortTime(t)) : ''; // raw = 'HH:MM' (24h)
 }
 
 const toMins = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
 const hhmm = n => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
-/** '1:10' (as guessTime gives it) -> '13:10': hours 1-6 are afternoon, like everywhere in the app */
-const to24 = t => { const [h, m] = t.split(':').map(Number); return hhmm((h >= 1 && h <= 6 ? h + 12 : h) * 60 + m); };
 
 /** Availability "+" under a Mechaneches's slots (USER, Dec 2026): her next slot that day, same room, at the next time of the
  *  usual period pattern (9:15, 9:30, 9:45 -> period 2 at 10:05), else 15 minutes after her last slot. */
@@ -101,11 +101,12 @@ export function nextSlotFor(weekSlots, last) {
   const p = String(end.period ?? '').trim();
   if (p) {
     for (const period of [p, /^\d+$/.test(p) ? String(Number(p) + 1) : null].filter(Boolean)) {
-      const t = guessTime(weekSlots, { period, day: end.day, mechanechesId: end.mechanechesId });
-      if (t && toMins(to24(t)) > toMins(end.time)) return { ...base, period, time: to24(t) };
+      const t = guessTime(weekSlots, { period, day: end.day, mechanechesId: end.mechanechesId, raw: true });
+      if (t && toMins(t) > toMins(end.time)) return { ...base, period, time: t };
     }
   }
-  return { ...base, period: p, time: hhmm(toMins(end.time) + 15) };
+  const next = toMins(end.time) + 15;
+  return { ...base, period: p, time: next < 24 * 60 ? hhmm(next) : '' };
 }
 
 /** '13:10' -> '1:10' (for the time input box, the way the office writes times) */

@@ -1,6 +1,6 @@
 // Stage 4: printable documents (own page, no sidebar). Route: #/print/<weekId>/<board|passes|mechanchos>?options
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { api, DAYS, SCHOOL_DAYS, addDays, dayOf, shortTime, formatTime, weekRange, longDate, sheetDayLabel, formatDateTime, RS_REASONS } from '../api.js';
+import { api, DAYS, SCHOOL_DAYS, OPTIONAL_DAYS, addDays, dayOf, shortTime, formatTime, weekRange, longDate, sheetDayLabel, formatDateTime, RS_REASONS } from '../api.js';
 import { useLoad, ErrorBox, Loading, ConfirmDialog, toast } from '../components/ui.jsx';
 import SheetGrid, { groupRows } from '../components/SheetGrid.jsx';
 import Icon from '../components/Icon.jsx';
@@ -82,8 +82,8 @@ function Board({ data, opts, paper }) {
     ...meetings.filter(m => ACTIVE(m) || showStatus).map(m => ({ key: `m${m.id}`, day: dayOf(m.date), time: m.time, mech: m.mechanechesName, m })),
     ...(showChanges && !showStatus ? changes.cancelled.map(c => ({ key: `c${c.id}`, day: dayOf(c.date), time: c.time, mech: c.mech, cancelled: c })) : []),
   ];
-  // USER: the full week, but Thursday only if it has meetings (Dec 2026).
-  const days = SCHOOL_DAYS.map((_, d) => ({ d, items: items.filter(x => x.day === d) })).filter(x => x.d !== 4 || x.items.length);
+  // USER: the full week, but Thursday and Friday only if they have meetings (Dec 2026).
+  const days = SCHOOL_DAYS.map((_, d) => ({ d, items: items.filter(x => x.day === d) })).filter(x => !OPTIONAL_DAYS.includes(x.d) || x.items.length);
   const size = PAPER[paper];
 
   return (

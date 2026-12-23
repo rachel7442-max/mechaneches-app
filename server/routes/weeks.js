@@ -13,7 +13,7 @@ import {
 
 function slotBody(body) {
   const day = intOrNull(body.day);
-  if (day === null || day < 0 || day > 4) throw bad('Please choose a day (Sunday to Thursday).');
+  if (day === null || day < 0 || day > 5) throw bad('Please choose a day (Sunday to Friday).');
   const mech = intOrNull(body.mechanechesId);
   if (mech !== null && !get('SELECT id FROM mechanchos WHERE id = ?', mech)) throw bad('That Mechaneches no longer exists.');
   const room = intOrNull(body.roomId);
@@ -21,15 +21,20 @@ function slotBody(body) {
   return { day, period: clean(body.period), time: requireTime(body.time), mech, room };
 }
 
-/** Same week, day, time and room already used by another slot (two Mechanchos in one room): ask first (USER, Dec 2026). */
-function weekRoomClash(weekId, f, exceptId, force) {
-  if (!f.room || force) return;
+/** Same week, day, time and room already used by another slot (two Mechanchos in one room)? -> the warning text, else null.
+ *  USER (Dec 2026): ask first. Call it inside the transaction that saves the slot. */
+function weekRoomWarning(weekId, f, exceptId) {
+  if (!f.room) return null;
   const other = get(`SELECT COALESCE(m.display_name, m.short_name, '') AS who, r.name AS room FROM week_slots s
     LEFT JOIN mechanchos m ON m.id = s.mechaneches_id LEFT JOIN rooms r ON r.id = s.room_id
-    WHERE s.week_id = ? AND s.day_of_week = ? AND s.start_time = ? AND s.room_id = ? AND s.is_removed = 0 AND s.id <> ? LIMIT 1`,
-  weekId, f.day, f.time, f.room, exceptId || 0);
-  if (other) throw new HttpError(409, 'Please confirm.', { needsConfirm: true,
-    warnings: [`${other.room} is already used at this time${other.who ? ` by ${other.who}` : ''}.`] });
+    WHERE s.week_id = ? AND s.day_of_week = ? AND s.start_time = ? AND s.room_id = ? AND s.is_removed = 0 AND s.id <> ?
+    ORDER BY s.id LIMIT 1`, weekId, f.day, f.time, f.room, exceptId || 0);
+  return other ? `${other.room} is already used at this time${other.who ? ` by ${other.who}` : ''}.` : null;
+}
+const confirmFirst = warnings => new HttpError(409, 'Please confirm.', { needsConfirm: true, warnings });
+function weekRoomClash(weekId, f, exceptId, force) {
+  const w = !force && weekRoomWarning(weekId, f, exceptId);
+  if (w) throw confirmFirst([w]);
 }
 
 function requireWeekSlot(id) {
@@ -118,7 +123,7 @@ export default function register(r) {
   r.post('/api/weeks/:id/load-day', ({ params, body }) => {
     const week = requireWeek(params.id);
     const day = intOrNull(body.day);
-    if (day === null || day < 0 || day > 4) throw bad('Please choose a day.');
+    if (day === null || day < 0 || day > 5) throw bad('Please choose a day.');
     const fromDay = intOrNull(body.fromDay) ?? day;
     const n = transaction(() => loadDay(week, day, intOrNull(body.templateId), fromDay));
     return { loaded: n, ...weekDetail(week.id) };
@@ -129,8 +134,8 @@ export default function register(r) {
     const week = requireWeek(params.id);
     if (!body.lastMinute) requireDraft(week); // last-minute changes may add a slot to a finalized / published week
     const f = slotBody(body);
-    weekRoomClash(week.id, f, 0, body.force);
     transaction(() => {
+      const roomWarning = !body.force && weekRoomWarning(week.id, f, 0);
       let templateSlotId = null;
       if (body.applyToTemplate && week.template_id) {
         templateSlotId = Number(run('INSERT INTO template_slots (template_id, day_of_week, period, start_time, mechaneches_id, room_id) VALUES (?, ?, ?, ?, ?, ?)',
@@ -141,8 +146,15 @@ export default function register(r) {
       // Last-minute "add a meeting": create the slot and book the girl in one go (all or nothing).
       if (body.studentId) {
         if (!f.mech) throw bad('Please choose the Mechaneches.');
-        tracked(user, 'Booked', null, () => bookMeeting({ slotId, studentId: body.studentId, force: !!body.force, lastMinute: !!body.lastMinute }));
+        try {
+          tracked(user, 'Booked', null, () => bookMeeting({ slotId, studentId: body.studentId, force: !!body.force, lastMinute: !!body.lastMinute }));
+        } catch (e) {
+          // the booking asks too (e.g. she already has a meeting this week): one question with all the warnings
+          if (roomWarning && e.details?.needsConfirm) throw confirmFirst([roomWarning, ...e.details.warnings]);
+          throw e;
+        }
       }
+      if (roomWarning) throw confirmFirst([roomWarning]); // nothing is saved (the transaction is undone)
     });
     return weekDetail(week.id);
   });
@@ -151,8 +163,8 @@ export default function register(r) {
     const slot = requireWeekSlot(params.id);
     requireDraft({ status: slot.week_status });
     const f = slotBody(body);
-    weekRoomClash(slot.week_id, f, slot.id, body.force);
     transaction(() => {
+      weekRoomClash(slot.week_id, f, slot.id, body.force);
       let { template_slot_id: tsid, is_added: added } = slot;
       let changed = added ? 0 : 1;
       if (body.applyToTemplate) {
@@ -182,6 +194,7 @@ export default function register(r) {
       AND ws.mechaneches_id = ? AND ws.is_removed = 0 AND ws.id <> ?`, slot.week_id, slot.day_of_week, time, slot.mechaneches_id, slot.id);
     if (clash) throw bad('This Mechaneches already has a slot at that time on that day.');
     transaction(() => {
+      weekRoomClash(slot.week_id, { day: slot.day_of_week, time, room: slot.room_id }, slot.id, body.force);
       const booked = get("SELECT id FROM meetings WHERE week_slot_id = ? AND status <> 'rs' AND status <> 'rsa'", slot.id);
       tracked(user, 'Time changed', booked?.id, () => {
         run(`UPDATE week_slots SET start_time = ?, is_changed = CASE WHEN is_added = 1 THEN 0 ELSE 1 END, updated_at = datetime('now') WHERE id = ?`, time, slot.id);
@@ -234,11 +247,14 @@ export default function register(r) {
     return weekDetail(slot.week_id);
   });
 
-  r.post('/api/week-slots/:id/restore', ({ params }) => {
+  r.post('/api/week-slots/:id/restore', ({ params, body }) => {
     const slot = requireWeekSlot(params.id);
     requireDraft({ status: slot.week_status });
-    run("UPDATE week_slots SET is_removed = 0, updated_at = datetime('now') WHERE id = ?", slot.id);
-    attachMeetings(slot.week_id);
+    transaction(() => {
+      weekRoomClash(slot.week_id, { day: slot.day_of_week, time: slot.start_time, room: slot.room_id }, slot.id, body.force);
+      run("UPDATE week_slots SET is_removed = 0, updated_at = datetime('now') WHERE id = ?", slot.id);
+      attachMeetings(slot.week_id);
+    });
     return weekDetail(slot.week_id);
   });
 

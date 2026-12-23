@@ -2,14 +2,14 @@
 import React, { useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import {
-  api, matches, DAYS, SCHOOL_DAYS, formatTime, shortTime, addDays, dayOf, longDate, STATUS, RS_REASONS, sheetDayShort, todayIso,
+  api, withConfirm, matches, DAYS, SCHOOL_DAYS, OPTIONAL_DAYS, formatTime, shortTime, addDays, dayOf, longDate, STATUS, RS_REASONS, sheetDayShort, todayIso,
 } from '../../api.js';
 import { useLoad, Modal, ErrorBox, useForm, useSaver, toast } from '../../components/ui.jsx';
 import SheetGrid, { groupRows } from '../../components/SheetGrid.jsx';
 import { LastMinuteForm, AddGirlForm, AddMeetingForm } from './forms.jsx';
 
 // USER (Dec 2026): no Print button on this step - printing is step 4.
-export function ScheduleTab({ data, onMeeting, onChanged, showPublishLink = false, showFilters = true, editInTitle = false, footLeft = null, footRight = null }) {
+export function ScheduleTab({ data, onMeeting, onChanged, showFilters = true, editInTitle = false, footLeft = null, footRight = null }) {
   const { week, slots, meetings } = data;
   const [mechFilter, setMechFilter] = useState('');
   const [roomFilter, setRoomFilter] = useState('');
@@ -40,9 +40,9 @@ export function ScheduleTab({ data, onMeeting, onChanged, showPublishLink = fals
   ].filter(x => (!mechFilter || x.mech === mechFilter) && (!roomFilter || x.room === roomFilter));
 
   // In edit mode show every day Sunday-Friday, so a meeting can be added on any day.
-  // USER: every day even if empty, EXCEPT Thursday (Dec 2026): shown only when it has meetings (or while editing, to add one).
-  const thursday = editing || meetings.some(m => dayOf(m.date) === 4);
-  const days = SCHOOL_DAYS.map((_, d) => ({ d, items: items.filter(x => x.day === d) })).filter(x => x.d !== 4 || thursday);
+  // USER: every day even if empty, EXCEPT Thursday and Friday (Dec 2026): shown only when they have meetings (or while editing, to add one).
+  const days = SCHOOL_DAYS.map((_, d) => ({ d, items: items.filter(x => x.day === d) }))
+    .filter(x => !OPTIONAL_DAYS.includes(x.d) || editing || meetings.some(m => dayOf(m.date) === x.d));
 
 
   const editBtn = editing
@@ -51,7 +51,7 @@ export function ScheduleTab({ data, onMeeting, onChanged, showPublishLink = fals
   const btnInTitle = editInTitle && days.length > 0; // Dashboard (USER, Dec 2026): the button sits right of the schedule's title
   return (
     <>
-      {(showFilters || !btnInTitle || showPublishLink) && <div className="toolbar no-print">
+      {(showFilters || !btnInTitle) && <div className="toolbar no-print">
         {showFilters && <>
           <select value={mechFilter} onChange={e => setMechFilter(e.target.value)} aria-label="Filter by Mechaneches">
             <option value="">All Mechanchos</option>{mechNames.map(n => <option key={n} value={n}>{n}</option>)}
@@ -112,7 +112,9 @@ function TimeForm({ edit, onClose, onSaved }) {
   const { busy, error, save } = useSaver();
   const submit = async e => {
     e?.preventDefault();
-    const ok = await save(() => edit.slotId ? api.put(`/api/week-slots/${edit.slotId}/time`, { time }) : api.put(`/api/meetings/${edit.meetingId}/time`, { time }));
+    const ok = await save(() => edit.slotId
+      ? withConfirm(force => api.put(`/api/week-slots/${edit.slotId}/time`, { time, force }), 'Save anyway?')
+      : api.put(`/api/meetings/${edit.meetingId}/time`, { time }));
     if (ok) onSaved();
   };
   return (

@@ -15,7 +15,7 @@ export default function Dashboard() {
   const ready = w && (w.slots > 0 || w.meetings > 0);
   const next = data.nextWeek && (data.nextWeek.slots > 0 || data.nextWeek.meetings > 0) ? data.nextWeek : null;
   // USER (Dec 2026): today's printing on the Dashboard; the whole week's printing stays on each week's Print button.
-  const today = data.today >= data.thisWeekStart && data.today <= addDays(data.thisWeekStart, 4) ? dayOf(data.today) : null;
+  const today = data.today >= data.thisWeekStart && data.today <= addDays(data.thisWeekStart, 5) ? dayOf(data.today) : null;
 
   return (
     <>
@@ -67,7 +67,7 @@ function ThisWeek({ weekId, summary }) {
   const s = data.week;
   return (
     <>
-      <ScheduleTab data={data} onMeeting={setMeeting} onChanged={reload} showPublishLink={false} showFilters={false} editInTitle
+      <ScheduleTab data={data} onMeeting={setMeeting} onChanged={reload} showFilters={false} editInTitle
         footLeft={data.prevWeek && <a className="btn" href={`#/weeks/${data.prevWeek.id}?tab=schedule`}><Icon name="chevronLeft" size={18} /> Last week</a>}
         footRight={data.nextWeekId && <a className="btn" href={`#/weeks/${data.nextWeekId}?tab=schedule`}>Next week <Icon name="chevronRight" size={18} /></a>} />
       {meeting && <StatusForm meeting={meeting} onClose={() => setMeeting(null)} onSaved={() => { setMeeting(null); reload(); }} />}

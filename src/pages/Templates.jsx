@@ -103,7 +103,7 @@ export default function Templates() {
 function firstEmptyOrSunday(slots) {
   if (!slots.length) return 0;
   const last = Math.max(...slots.map(s => s.day));
-  return last < 4 ? last + 1 : 0; // Sunday..Thursday only (no meetings on Friday)
+  return last < 4 ? last + 1 : 0; // never suggests Friday (rare: chosen by hand)
 }
 
 /** Slots of one day grouped by Mechaneches (like the hang-up sheet): groups ordered by their first time. */

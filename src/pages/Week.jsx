@@ -49,7 +49,7 @@ export default function Week({ id }) {
   };
   const deleteWeek = async () => {
     if (!window.confirm(`Delete the week of ${weekRange(week.weekStart)} and all its slots and bookings?`)) return;
-    try { await api.del(`/api/weeks/${week.id}`); toast('Week deleted'); window.location.hash = '#/weeks'; }
+    try { await api.del(`/api/weeks/${week.id}`); toast('Week deleted'); window.location.replace('#/weeks'); } // replace: Back must not lead to the deleted week
     catch (e) { setErr(e.message); }
   };
 

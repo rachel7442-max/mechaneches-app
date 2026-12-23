@@ -39,15 +39,15 @@ export function stripTitle(name) {
   return s;
 }
 
-/** Day name or number -> 0..4 (Sunday..Thursday), or null. USER (Dec 2026): no meetings on Friday. */
+/** Day name or number -> 0..5 (Sunday..Friday), or null. USER (Dec 2026): Friday allowed again (only shown when it has meetings). */
 export function parseDay(v) {
-  if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 4) return v;
+  if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 5) return v;
   const s = clean(v).toLowerCase();
   if (!s) return null;
   // "Sunday", "sun", "Sun." etc. (at least 3 letters)
   const w = s.replace(/[^a-z]/g, '');
   const i = w.length >= 3 ? DAYS.findIndex(d => d.toLowerCase().startsWith(w)) : -1;
-  return i >= 0 && i <= 4 ? i : null;
+  return i >= 0 && i <= 5 ? i : null;
 }
 
 /**

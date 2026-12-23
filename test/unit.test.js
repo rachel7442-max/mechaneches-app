@@ -24,12 +24,14 @@ test('times: hours 1-6 without AM/PM are afternoon', () => {
   assert.equal(shortTime('13:10'), '1:10');
 });
 
-test('days: Sunday..Thursday only (no Friday)', () => {
+test('days: Sunday..Friday (no Saturday)', () => {
   assert.equal(parseDay('Sunday'), 0);
   assert.equal(parseDay('tue.'), 2);
   assert.equal(parseDay(4), 4);
-  assert.equal(parseDay('Friday'), null);
-  assert.equal(parseDay(5), null);
+  assert.equal(parseDay('Friday'), 5);
+  assert.equal(parseDay(5), 5);
+  assert.equal(parseDay('Saturday'), null);
+  assert.equal(parseDay(6), null);
   assert.equal(parseDay('su'), null);
 });
 
@@ -119,4 +121,5 @@ test('availability "+": next slot for that Mechaneches, same room, next time of 
   assert.deepEqual(nextSlotFor(full, full[0]), { day: 1, mechanechesId: 1, roomId: 7, period: '2', time: '10:05' }, 'period 1 full -> period 2');
   assert.equal(nextSlotFor(slots, slots[8]).time, '13:40', 'afternoon, no known next time: +15 minutes');
   assert.equal(nextSlotFor([s(1, 0, '', '11:00', 4)], s(1, 0, '', '11:00', 4)).time, '11:15', 'no period: +15 minutes');
+  assert.equal(nextSlotFor([s(1, 0, '', '23:50', 4)], s(1, 0, '', '23:50', 4)).time, '', 'never past midnight');
 });

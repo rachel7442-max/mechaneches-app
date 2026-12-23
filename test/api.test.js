@@ -79,7 +79,7 @@ test('setup data: Mechanchos, rooms, girls, template', async () => {
   assert.equal(clash.body.needsConfirm, true);
   ok(await slot(1, '1', '9:15', ids.mA, ids.r2, true), 'forced');
   ok(await slot(2, '2', '1:10', ids.mB, ids.r2), 'afternoon slot');
-  assert.equal((await slot(5, '1', '9:15', ids.mA, ids.r1)).status, 400, 'no Friday');
+  assert.equal((await slot(6, '1', '9:15', ids.mA, ids.r1)).status, 400, 'no Saturday');
   const t = ok(await api.get(`/api/templates/${ids.t}`), 'template');
   assert.equal(t.slots.length, 5);
   assert.ok(t.slots.some(s => s.time === '13:10'), '1:10 stored as 13:10');
@@ -164,6 +164,25 @@ test('last-minute changes: move, take off, replace, change the Mechaneches, chan
   assert.equal(clash.status, 409);
   assert.match(clash.body.warnings[0], /Test Room 2 is already used at this time by Mrs\. Testtwo/);
   ok(await api.post(`/api/weeks/${ids.wFuture}/slots`, { day: 2, period: '2', time: '1:10', mechanechesId: ids.mA, roomId: ids.r2, force: true }), 'forced');
+  // making a removed slot available again asks if its room was taken meanwhile (Testone was forced into Room 2)
+  const tue = ok(await api.get(`/api/weeks/${ids.wFuture}`), 'week').slots.find(x => x.day === 2 && x.time === '13:10' && x.mechanechesId === ids.mB).id;
+  ok(await api.del(`/api/week-slots/${tue}`), 'not available this week');
+  assert.equal((await api.post(`/api/week-slots/${tue}/restore`, {})).status, 409, 'restore into a used room asks first');
+  ok(await api.post(`/api/week-slots/${tue}/restore`, { force: true }), 'restore forced');
+  // Friday is allowed (USER, Dec 2026; shown only when it has meetings)
+  const fri = ok(await api.post(`/api/weeks/${ids.wFuture}/slots`, { day: 5, period: '1', time: '9:15', mechanechesId: ids.mA, roomId: ids.r1 }), 'friday slot')
+    .slots.find(x => x.day === 5);
+  assert.equal(fri.time, '09:15');
+  ok(await api.del(`/api/week-slots/${fri.id}`), 'delete the Friday slot');
+  // Wednesday: two slots in Test Room 1 at different times
+  const wed = async (time, m) => ok(await api.post(`/api/weeks/${ids.wFuture}/slots`, { day: 3, period: '5', time, mechanechesId: m, roomId: ids.r1 }), 'wed slot')
+    .slots.find(x => x.day === 3 && x.time === time && x.mechanechesId === m).id;
+  await wed('13:10', ids.mA); const wB = await wed('13:25', ids.mB);
+  // changing the time into a time where the room is used asks first
+  const t1 = await api.put(`/api/week-slots/${wB}/time`, { time: '1:10' });
+  assert.equal(t1.status, 409);
+  assert.match(t1.body.warnings[0], /Test Room 1 is already used at this time by Mrs\. Testone/);
+  ok(await api.put(`/api/week-slots/${wB}/time`, { time: '1:10', force: true }), 'time forced');
   const detail = ok(await api.get(`/api/weeks/${ids.wFuture}`), 'week');
   const s = t => detail.slots.find(x => x.day === 0 && x.time === t).id;
   ids.f1 = ok(await api.post('/api/meetings', { slotId: s('09:15'), studentId: ids.s2 }), 'book').meeting.id;
@@ -183,6 +202,14 @@ test('last-minute changes: move, take off, replace, change the Mechaneches, chan
   assert.equal(bea.slotId, null, 'taken off = slot freed');
   const ada = after1.meetings.find(m => m.studentId === ids.s1);
   assert.equal(ada.time, '09:30');
+
+  // last-minute add of a girl already booked this week in a used room: ONE question with both warnings, nothing saved
+  const before = ok(await api.get(`/api/weeks/${ids.wFuture}`), 'week').slots.length;
+  const both = await api.post(`/api/weeks/${ids.wFuture}/slots`, { day: 3, period: '5', time: '1:10', mechanechesId: ids.mA, roomId: ids.r1, lastMinute: true, studentId: ids.s1 });
+  assert.equal(both.status, 409);
+  assert.equal(both.body.warnings.length, 2, both.body.warnings.join(' | '));
+  assert.match(both.body.warnings[0], /Test Room 1 is already used/);
+  assert.equal(ok(await api.get(`/api/weeks/${ids.wFuture}`), 'week').slots.length, before, 'nothing saved');
 
   ok(await api.post(`/api/meetings/${ada.id}/bump`, { rsReason: 'mechaneches_absent' }), 'take off');
   const after2 = ok(await api.get(`/api/weeks/${ids.wFuture}`), 'week');
