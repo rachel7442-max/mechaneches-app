@@ -159,6 +159,11 @@ test('priorities: who needs a meeting', async () => {
 });
 
 test('last-minute changes: move, take off, replace, change the Mechaneches, change the time', async () => {
+  // a week slot in a room that is already used at that time asks first
+  const clash = await api.post(`/api/weeks/${ids.wFuture}/slots`, { day: 2, period: '2', time: '1:10', mechanechesId: ids.mA, roomId: ids.r2 });
+  assert.equal(clash.status, 409);
+  assert.match(clash.body.warnings[0], /Test Room 2 is already used at this time by Mrs\. Testtwo/);
+  ok(await api.post(`/api/weeks/${ids.wFuture}/slots`, { day: 2, period: '2', time: '1:10', mechanechesId: ids.mA, roomId: ids.r2, force: true }), 'forced');
   const detail = ok(await api.get(`/api/weeks/${ids.wFuture}`), 'week');
   const s = t => detail.slots.find(x => x.day === 0 && x.time === t).id;
   ids.f1 = ok(await api.post('/api/meetings', { slotId: s('09:15'), studentId: ids.s2 }), 'book').meeting.id;

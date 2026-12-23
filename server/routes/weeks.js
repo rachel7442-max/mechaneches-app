@@ -21,6 +21,17 @@ function slotBody(body) {
   return { day, period: clean(body.period), time: requireTime(body.time), mech, room };
 }
 
+/** Same week, day, time and room already used by another slot (two Mechanchos in one room): ask first (USER, Dec 2026). */
+function weekRoomClash(weekId, f, exceptId, force) {
+  if (!f.room || force) return;
+  const other = get(`SELECT COALESCE(m.display_name, m.short_name, '') AS who, r.name AS room FROM week_slots s
+    LEFT JOIN mechanchos m ON m.id = s.mechaneches_id LEFT JOIN rooms r ON r.id = s.room_id
+    WHERE s.week_id = ? AND s.day_of_week = ? AND s.start_time = ? AND s.room_id = ? AND s.is_removed = 0 AND s.id <> ? LIMIT 1`,
+  weekId, f.day, f.time, f.room, exceptId || 0);
+  if (other) throw new HttpError(409, 'Please confirm.', { needsConfirm: true,
+    warnings: [`${other.room} is already used at this time${other.who ? ` by ${other.who}` : ''}.`] });
+}
+
 function requireWeekSlot(id) {
   const s = get('SELECT ws.*, w.status AS week_status, w.template_id FROM week_slots ws JOIN weeks w ON w.id = ws.week_id WHERE ws.id = ?', Number(id));
   if (!s) throw notFound('This slot no longer exists.');
@@ -118,6 +129,7 @@ export default function register(r) {
     const week = requireWeek(params.id);
     if (!body.lastMinute) requireDraft(week); // last-minute changes may add a slot to a finalized / published week
     const f = slotBody(body);
+    weekRoomClash(week.id, f, 0, body.force);
     transaction(() => {
       let templateSlotId = null;
       if (body.applyToTemplate && week.template_id) {
@@ -139,6 +151,7 @@ export default function register(r) {
     const slot = requireWeekSlot(params.id);
     requireDraft({ status: slot.week_status });
     const f = slotBody(body);
+    weekRoomClash(slot.week_id, f, slot.id, body.force);
     transaction(() => {
       let { template_slot_id: tsid, is_added: added } = slot;
       let changed = added ? 0 : 1;

@@ -87,7 +87,7 @@ function Board({ data, opts, paper }) {
   const size = PAPER[paper];
 
   return (
-    <div className="paper landscape" style={{ width: `${size.h}mm` }}>
+    <div className="paper landscape board-paper" style={{ width: `${size.h}mm` }}>
       <SchoolLogo kind="print" className="print-logo board-logo" />
       <SheetGrid emptyText="No meetings today" title="Mechaneches Meetings Schedule"
         subtitle={showChanges ? `Week of ${weekRange(week.weekStart)} · UPDATED ${formatDateTime(new Date().toISOString())}` : `Week of ${weekRange(week.weekStart)}`}

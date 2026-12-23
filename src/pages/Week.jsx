@@ -24,7 +24,7 @@ export default function Week({ id }) {
   const { data: tplData } = useLoad('/api/templates');
   const [tab, setTab] = useState(() => new URLSearchParams(window.location.hash.split('?')[1] || '').get('tab'));
   // The step is kept in the address, so Refresh and Back return to it.
-  const goTab = t => { setTab(t); history.replaceState(null, '', `${window.location.hash.split('?')[0]}?tab=${t}`); };
+  const goTab = t => { setTab(t); history.replaceState(history.state, '', `${window.location.hash.split('?')[0]}?tab=${t}`); };
   useEffect(() => { // links like #/weeks/5?tab=publish switch the step even when this week is already open
     const on = () => { const t = new URLSearchParams(window.location.hash.split('?')[1] || '').get('tab'); if (t) setTab(t); };
     window.addEventListener('hashchange', on);
@@ -100,8 +100,9 @@ export default function Week({ id }) {
           {currentTab === 'availability' && (
             <AvailabilityTab data={data} locked={locked}
               onEdit={s => setModal({ type: 'slot', slot: s })}
-              onAdd={d => setModal({ type: 'slot', slot: { day: d } })}
+              onAdd={d => setModal({ type: 'slot', slot: typeof d === 'object' ? d : { day: d } })}
               onLoadDay={() => setModal({ type: 'loadDay' })}
+              onChanged={res => { setData(res); reloadStudents(); }}
               onDone={() => goTab('booking')} />
           )}
           {currentTab === 'booking' && (

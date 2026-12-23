@@ -1,7 +1,7 @@
 // Week step 1 - Availability: the week's own copy of the template (add / change / remove slots, load a day).
 import React, { useState } from 'react';
 import Icon from '../../components/Icon.jsx';
-import { api, DAYS, SCHOOL_DAYS, formatTime, shortTime, addDays, shortDate, weekRange, shortRoom, sheetDayShort } from '../../api.js';
+import { api, withConfirm, nextSlotFor, DAYS, SCHOOL_DAYS, formatTime, shortTime, addDays, shortDate, weekRange, shortRoom, sheetDayShort } from '../../api.js';
 import { Modal, ErrorBox, useForm, usePeriodTime, useSaver, toast } from '../../components/ui.jsx';
 import SheetGrid, { groupRows } from '../../components/SheetGrid.jsx';
 import { ScheduleTab } from './Schedule.jsx';
@@ -34,30 +34,44 @@ export function NotLoaded({ data, templates, defaultId, onLoaded, onMeeting }) {
 
 // ---------- 1. Availability (sections 7B / 7C) ----------
 
-export function AvailabilityTab({ data, locked, onEdit, onAdd, onLoadDay, onDone }) {
+export function AvailabilityTab({ data, locked, onEdit, onAdd, onLoadDay, onDone, onChanged }) {
   const { week, slots, meetings } = data;
   const bySlot = new Map(meetings.filter(m => m.slotId).map(m => [m.slotId, m]));
   const days = SCHOOL_DAYS.map((name, d) => ({ d, slots: slots.filter(s => s.day === d) })).filter(x => x.slots.length);
   const changes = slots.filter(s => s.isAdded || s.isChanged || s.isRemoved).length;
+  // USER (Dec 2026): a trash button on each slot = not available this week (crossed out, click it to restore).
+  const removeSlot = async (e, s) => {
+    e.stopPropagation();
+    try { onChanged(await api.del(`/api/week-slots/${s.id}`)); toast('Slot removed for this week'); }
+    catch (err) { toast(err.message); }
+  };
 
   return (
     <>
       <div className="toolbar no-print">
         {!locked && <button className="primary" onClick={() => onAdd(days.length ? days[days.length - 1].d : 0)}>+ Add a slot for this week</button>}
         {!locked && <button onClick={onLoadDay}>Use another template for a day…</button>}
-        <button onClick={() => window.print()}><Icon name="print" size={18} /> Print</button>
         <span className="count">{changes ? `${changes} change(s) for this week` : 'Same as the template'}</span>
       </div>
       <SheetGrid title="Mechaneches Availability" subtitle={`Week of ${weekRange(week.weekStart)}`}
-        columns={['Time', 'Mechaneches', 'Room']} colClasses={['sched-time', '', 'sched-room']}
+        columns={locked ? ['Time', 'Mechaneches', 'Room'] : ['Time', 'Mechaneches', 'Room', '']}
+        colClasses={['sched-time', '', 'sched-room', 'sched-del']}
         note={<span className="legend-inline"><span className="lg lg-added" /> Added This Week <span className="lg lg-changed" /> Changed This Week <span className="lg lg-removed" /> Not Available This Week (Click To Restore) <span className="booked-dot" /> Booked</span>}
         days={days.map(day => ({
           key: day.d, label: sheetDayShort(addDays(week.weekStart, day.d)),
           actions: !locked && <button className="small icon-only" title="Add a slot on this day" aria-label="Add a slot on this day" onClick={() => onAdd(day.d)}><Icon name="plus" size={14} /></button>,
           footer: `${day.slots.filter(s => !s.isRemoved).length} slots`,
-          rows: groupRows(day.slots, s => s.mechanechesId ?? 'none', s => s.time, s => s.mechanechesName || '').map(({ item: s, groupStart }) => {
+          rows: groupRows(day.slots, s => s.mechanechesId ?? 'none', s => s.time, s => s.mechanechesName || '').flatMap(({ item: s, groupStart }, i, all) => {
             const b = bySlot.get(s.id);
-            return {
+            const groupEnd = !all[i + 1] || all[i + 1].groupStart;
+            // USER (Dec 2026): the line under each Mechaneches's slots has a "+": one more slot for her that day, same room,
+            // at the next time of the usual pattern.
+            const sep = !locked && groupEnd && s.mechanechesId ? [{
+              key: `sep${s.id}`, separator: true,
+              content: <button className="sep-add" title={`Add a slot for ${s.mechanechesName} on this day`} aria-label={`Add a slot for ${s.mechanechesName} on this day`}
+                onClick={() => onAdd(nextSlotFor(slots, s))}><Icon name="plus" size={12} /></button>,
+            }] : [];
+            return [{
               key: s.id, groupStart, onClick: locked ? undefined : () => onEdit(s),
               className: s.isRemoved ? 'removed' : s.isAdded ? 'added' : s.isChanged ? 'changed' : '',
               title: s.isRemoved ? 'Not available this week - click to restore' : b ? `Booked: ${b.studentName} - click to change this slot` : 'Click to change this slot for this week',
@@ -65,8 +79,11 @@ export function AvailabilityTab({ data, locked, onEdit, onAdd, onLoadDay, onDone
                 shortTime(s.time),
                 <span title={s.mechanechesDisplayName || ''}>{s.mechanechesName || <span className="badge amber">Not set</span>}{b && <span className="booked-dot" title={`Booked: ${b.studentName}`} />}</span>,
                 <span title={s.roomName || ''}>{shortRoom(s.roomName) || '—'}</span>,
+                ...(locked ? [] : [s.isRemoved ? '' : (
+                  <button className="slot-del" title="Remove this slot for this week" aria-label="Remove this slot for this week" onClick={e => removeSlot(e, s)}>
+                    <Icon name="trash" size={14} /></button>)]),
               ],
-            };
+            }, ...sep];
           }),
         }))}
       />
@@ -92,7 +109,8 @@ export function WeekSlotForm({ week, slot, slots = [], booked, mechanchos, rooms
 
   const submit = async e => {
     e?.preventDefault();
-    const res = await save(() => isNew ? api.post(`/api/weeks/${week.id}/slots`, body()) : api.put(`/api/week-slots/${slot.id}`, body()));
+    const res = await save(() => withConfirm(force => isNew ? api.post(`/api/weeks/${week.id}/slots`, { ...body(), force })
+      : api.put(`/api/week-slots/${slot.id}`, { ...body(), force }), 'Save anyway?'));
     if (res) { toast(form.applyToTemplate ? 'Saved for this week and in the template' : 'Saved for this week'); onSaved(res); }
   };
   const remove = async () => {

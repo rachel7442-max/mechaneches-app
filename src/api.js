@@ -86,6 +86,28 @@ export function guessTime(slots, { period, day, mechanechesId, exceptId }) {
   return t ? shortTime(t) : '';
 }
 
+const toMins = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
+const hhmm = n => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+/** '1:10' (as guessTime gives it) -> '13:10': hours 1-6 are afternoon, like everywhere in the app */
+const to24 = t => { const [h, m] = t.split(':').map(Number); return hhmm((h >= 1 && h <= 6 ? h + 12 : h) * 60 + m); };
+
+/** Availability "+" under a Mechaneches's slots (USER, Dec 2026): her next slot that day, same room, at the next time of the
+ *  usual period pattern (9:15, 9:30, 9:45 -> period 2 at 10:05), else 15 minutes after her last slot. */
+export function nextSlotFor(weekSlots, last) {
+  const mine = weekSlots.filter(s => s.day === last.day && s.mechanechesId === last.mechanechesId && !s.isRemoved)
+    .sort((a, b) => a.time.localeCompare(b.time));
+  const end = mine.length ? mine[mine.length - 1] : last;
+  const base = { day: end.day, mechanechesId: end.mechanechesId, roomId: end.roomId };
+  const p = String(end.period ?? '').trim();
+  if (p) {
+    for (const period of [p, /^\d+$/.test(p) ? String(Number(p) + 1) : null].filter(Boolean)) {
+      const t = guessTime(weekSlots, { period, day: end.day, mechanechesId: end.mechanechesId });
+      if (t && toMins(to24(t)) > toMins(end.time)) return { ...base, period, time: to24(t) };
+    }
+  }
+  return { ...base, period: p, time: hhmm(toMins(end.time) + 15) };
+}
+
 /** '13:10' -> '1:10' (for the time input box, the way the office writes times) */
 export function shortTime(t) {
   if (!t) return '';

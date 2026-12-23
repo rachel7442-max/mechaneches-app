@@ -44,12 +44,25 @@ const NAV = PAGES.filter(p => !p.hidden).filter((p, i, arr) => !p.section || (ar
 
 const initials = name => String(name || '?').split(/\s+/).filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 
+// Back arrow (USER, Dec 2026): every history entry of this tab remembers how many app screens came before it, so the
+// arrow shows only when there is a screen to go back to (and the browser's own Back keeps working the same way).
+const navDepth = () => history.state?.mechDepth ?? 0;
+function markDepth(prev) {
+  if (history.state?.mechDepth == null) history.replaceState({ ...(history.state || {}), mechDepth: prev }, '');
+}
+
 function useHashRoute() {
   const read = () => window.location.hash.replace(/^#\/?/, '').split('?')[0] || 'dashboard';
   const [route, setRoute] = useState(read);
   const [, setTick] = useState(0); // re-render when only the ?options part changes (print pages)
   useEffect(() => {
-    const on = () => { setRoute(read()); setTick(t => t + 1); window.scrollTo(0, 0); };
+    markDepth(0);
+    let depth = navDepth();
+    const on = () => {
+      markDepth(depth + 1); // a new screen (a link) gets the next number; going back finds its old number
+      depth = navDepth();
+      setRoute(read()); setTick(t => t + 1); window.scrollTo(0, 0);
+    };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
@@ -105,6 +118,9 @@ export default function App() {
         {auth.restartNeeded && (
           <div className="warn-box no-print"><strong>The app was updated.</strong> Please restart it so everything works: close the app's window
             (on the Mac: the Terminal window; on Windows: the black window) and start it again. On the school server it restarts by itself after UPDATE-APP.</div>
+        )}
+        {navDepth() > 0 && (
+          <button className="link back-link no-print" onClick={() => history.back()}><Icon name="arrowLeft" size={18} /> Back</button>
         )}
         <Page key={route} sub={sub} user={auth.user} />
       </main>

@@ -252,6 +252,15 @@ Mechaneches on meeting rows).
   documents keep the full `sheetDayLabel`.
 - Week page: NO number boxes (user removed them); only the yellow reminders (RS to reschedule, previous week not marked)
   and only when they apply.
+- Week Availability tab (draft): trash icon at the right of each slot = DELETE /api/week-slots/:id (not available this week,
+  crossed out, click to restore; booked slots refused with a message). No Print button there (USER).
+  Under each Mechaneches's slots of a day: a wider divider line with "+" (SheetGrid separator row) = Add a slot prefilled with
+  her, that day, same room, next time of the period pattern (`nextSlotFor` in api.js: same period, else next period, else +15 min).
+  No Print button on step 3 either (printing = step 4).
+  Week slots (add/edit in Availability, last-minute add): same week + day + time + room as another slot = 409 confirm
+  ("Room 2 is already used at this time by …", `weekRoomClash`), like template slots.
+- Notice board printout (.board-paper): bigger text (.84rem), more row space, stronger lines, 6mm paper padding; time and
+  teacher never wrap. Checked: fits one A4 landscape page.
 - Availability / template grids (internal): short Mechaneches name (title in tooltip), columns Time | Mechaneches | Room,
   booked = green dot (tooltip = girl), week changes shown by row colour + legend (no per-row badges), "+" icon to add.
   Tested at ~1250px window width (user's browser is narrower than 1440). `SHOT_W=1250` for scripts/screenshots.mjs.
@@ -260,6 +269,9 @@ Mechaneches on meeting rows).
 - Dashboard = only THIS week: the week schedule (click to mark Completed/RS) + "Edit this week"
   (opens `#/weeks/ID?tab=booking|schedule`) + "Next week" only if it is prepared (USER: no "Prepare next week" button).
   Under the grid: "‹ Last week" | N meetings | "Next week ›" (open that week's Schedule tab; shown only if that week exists). No "past meetings not marked" banner (USER, Dec 2026). Week page reads `?tab=`.
+- BACK ARROW (USER, Dec 2026): every screen shows "← Back" (history.back()) at the top when there is an earlier app screen in
+  this tab: each history entry stores history.state.mechDepth (App.jsx useHashRoute); any replaceState must keep
+  history.state (Week goTab does). Print pages keep their own Back button.
 - Sidebar (user request) = daily work only: Dashboard, Weekly Scheduling, Notes, then heading "Data": Meeting Tracker (= the
   Students page, #/students, renamed Dec 2026), Data, Reports; then Settings. No "Scheduling" heading. The sidebar "Print"
   page (#/publish) is hidden (user, Dec 2026): each week row in Weekly Scheduling has a Print button → #/weeks/ID?tab=publish. ALL SETUP is in

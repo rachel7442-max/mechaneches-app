@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { normalizeTime, formatTime, parseDay, stripTitle, intOrNull, nameKey, titleOf, printedName } from '../server/util.js';
 import { isIsoDate, addDays, sundayOf, daysBetween, dayOfWeek, parseMonthDay, nearestDate } from '../server/dates.js';
 import { toPg } from '../server/pg-translate.js';
-import { guessTime, shortTime } from '../src/api.js';
+import { guessTime, shortTime, nextSlotFor } from '../src/api.js';
 
 test('times: hours 1-6 without AM/PM are afternoon', () => {
   assert.equal(normalizeTime('9:15'), '09:15');
@@ -104,4 +104,19 @@ test('period -> usual time (Master Grid pattern, every 15 minutes)', () => {
   // odd one-off times come last
   const all3 = [s(1, 1, '1', '09:15', 4), s(2, 1, '1', '09:30', 4), s(3, 1, '1', '09:45', 4)];
   assert.equal(guessTime([...all3, s(9, 0, '1', '09:22', 5)], { period: '1', day: 1, mechanechesId: 4 }), '9:22');
+});
+
+test('availability "+": next slot for that Mechaneches, same room, next time of the pattern', () => {
+  const s = (id, day, period, time, mechanechesId, roomId = 7) => ({ id, day, period, time, mechanechesId, roomId });
+  const slots = [
+    s(1, 1, '1', '09:15', 1), s(2, 1, '1', '09:30', 1),                       // her Monday so far
+    s(3, 2, '1', '09:15', 2), s(4, 2, '1', '09:30', 2), s(5, 2, '1', '09:45', 2), // the pattern elsewhere
+    s(6, 2, '2', '10:05', 2), s(7, 2, '2', '10:20', 2),
+    s(8, 3, '5', '13:10', 3), s(9, 3, '5', '13:25', 3),
+  ];
+  assert.deepEqual(nextSlotFor(slots, slots[1]), { day: 1, mechanechesId: 1, roomId: 7, period: '1', time: '09:45' });
+  const full = [...slots, s(10, 1, '1', '09:45', 1)];
+  assert.deepEqual(nextSlotFor(full, full[0]), { day: 1, mechanechesId: 1, roomId: 7, period: '2', time: '10:05' }, 'period 1 full -> period 2');
+  assert.equal(nextSlotFor(slots, slots[8]).time, '13:40', 'afternoon, no known next time: +15 minutes');
+  assert.equal(nextSlotFor([s(1, 0, '', '11:00', 4)], s(1, 0, '', '11:00', 4)).time, '11:15', 'no period: +15 minutes');
 });

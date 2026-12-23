@@ -777,3 +777,27 @@ table.health td { padding: 4px 18px 4px 0; border: none; }
   .tracker-scroll { flex: 1; min-height: 0; overflow: auto; }
   .tracker-scroll .students-count { margin: 0 14px 12px; }
 }
+
+/* Availability: trash button on each slot (USER, Dec 2026) */
+.sched-del { width: 1%; text-align: right; padding-left: 0 !important; }
+button.slot-del { border: none; background: none; box-shadow: none; min-height: 0; padding: 2px 3px; color: #9aa3b0; border-radius: 5px; }
+button.slot-del:hover { color: var(--danger); background: #fdeeec; }
+
+/* Notice board printout (USER, Dec 2026): bigger words, more space between lines, stronger lines, less paper margin */
+.paper.board-paper { padding: 6mm; }
+.board-paper .sched-dayname { font-size: .95rem; padding: 5px; }
+.board-paper .sched-table th { font-size: .78rem; padding: 5px 5px; }
+.board-paper .sched-table td { font-size: .84rem; padding: 5px 5px; line-height: 1.25; border-bottom: 1px solid #d5deeb; }
+.board-paper .sched-table td:nth-child(1), .board-paper .sched-table td:nth-child(3) { white-space: nowrap; } /* time, teacher; a long girl's name may wrap */
+.board-paper .sched-table tr.group-start td { border-top: 2px solid #9fb6d8; }
+.board-paper .sched-grid, .board-paper .sched-day { border-color: #9fb6d8; }
+
+/* Back arrow on every screen (USER, Dec 2026) */
+button.back-link { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; margin: 0 0 10px; font-size: .95rem; }
+
+/* Availability: the line under each Mechaneches's slots, with "+" = one more slot for her that day (USER, Dec 2026) */
+.sched-table tr.sched-sep td { padding: 0 !important; height: 12px; background: #dfe8f5; border: none; text-align: center; line-height: 0; }
+button.sep-add { min-height: 0; height: 16px; width: 26px; padding: 0; border-radius: 8px; border: 1px solid #9fb6d8; background: #fff;
+  color: var(--primary); box-shadow: none; display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; }
+button.sep-add:hover { background: var(--primary); color: #fff; }
+.sched-table tr.sched-sep + tr.group-start td { border-top: none; }

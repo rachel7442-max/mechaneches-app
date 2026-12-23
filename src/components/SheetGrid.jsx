@@ -6,6 +6,7 @@ import React from 'react';
  *
  * days: [{ key, label, actions?, footer?, rows: [{ key, cells: [..], className?, onClick?, title?, groupStart? }] }]
  * columns: ['Time', 'Student', 'Teacher'] ; colClasses: optional class per column (e.g. 'no-print')
+ * A row { separator: true, key, content } is a full-width divider line (e.g. with an add button).
  */
 export default function SheetGrid({ title, titleAction, subtitle, columns, colClasses = [], days, minDayWidth = 300, note, emptyText = 'Nothing on this day' }) {
   return (
@@ -23,7 +24,9 @@ export default function SheetGrid({ title, titleAction, subtitle, columns, colCl
               <table className="sched-table">
                 <thead><tr>{columns.map((c, i) => <th key={i} className={colClasses[i] || ''}>{c}</th>)}</tr></thead>
                 <tbody>
-                  {day.rows.map(row => (
+                  {day.rows.map(row => row.separator ? (
+                    <tr key={row.key} className="sched-sep"><td colSpan={columns.length}>{row.content}</td></tr>
+                  ) : (
                     <tr key={row.key} title={row.title}
                       className={[row.onClick ? 'clickable' : '', row.groupStart ? 'group-start' : '', row.className || ''].join(' ')}
                       onClick={row.onClick}>

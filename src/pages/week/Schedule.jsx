@@ -8,7 +8,8 @@ import { useLoad, Modal, ErrorBox, useForm, useSaver, toast } from '../../compon
 import SheetGrid, { groupRows } from '../../components/SheetGrid.jsx';
 import { LastMinuteForm, AddGirlForm, AddMeetingForm } from './forms.jsx';
 
-export function ScheduleTab({ data, onMeeting, onChanged, showPublishLink = true, showFilters = true, editInTitle = false, footLeft = null, footRight = null }) {
+// USER (Dec 2026): no Print button on this step - printing is step 4.
+export function ScheduleTab({ data, onMeeting, onChanged, showPublishLink = false, showFilters = true, editInTitle = false, footLeft = null, footRight = null }) {
   const { week, slots, meetings } = data;
   const [mechFilter, setMechFilter] = useState('');
   const [roomFilter, setRoomFilter] = useState('');
@@ -60,7 +61,6 @@ export function ScheduleTab({ data, onMeeting, onChanged, showPublishLink = true
           </select>
         </>}
         {!btnInTitle && editBtn}
-        {showPublishLink && <a className="btn" href={`#/weeks/${week.id}?tab=publish`}><Icon name="print" size={18} /> Print</a>}
       </div>}
       {!days.length ? <div className="card empty">{meetings.length ? 'Nothing matches the filters.' : 'No meetings booked yet. Go to step 2, Booking.'}</div> : (
         <SheetGrid emptyText="No meetings today" title="Mechaneches Meetings Schedule" titleAction={btnInTitle ? editBtn : null} subtitle={mechFilter || roomFilter ? [mechFilter, roomFilter].filter(Boolean).join(' · ') : null}
