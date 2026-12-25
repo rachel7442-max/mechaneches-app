@@ -256,6 +256,39 @@ test('change log: who changed what', async () => {
   assert.equal(statuses.filter(c => c.details.startsWith('RS')).length, 2);
 });
 
+test('requests: a girl for another Mechaneches, on her list until the meeting happened', async () => {
+  const q = ok(await api.post('/api/requests', { studentId: ids.s4, mechanechesId: ids.mA, byGirl: true, important: true, comment: 'asked twice' }), 'request').request;
+  assert.deepEqual([q.byGirl, q.byMechaneches, q.important, q.done, q.date], [1, 0, 1, 0, TODAY]);
+  assert.equal((await api.post('/api/requests', { studentId: ids.s4 })).status, 400, 'Mechaneches needed');
+  assert.ok(ok(await api.get('/api/requests?status=open'), 'open').requests.some(x => x.id === q.id));
+  // a week a month back: booking her with Testone needs no "not her Mechaneches" question
+  const start = addDays(PAST_WEEK, -28);
+  const w = ok(await api.post('/api/weeks', { weekStart: start, templateId: ids.t }), 'week').weekId;
+  const slot = ok(await api.get(`/api/weeks/${w}`), 'week').slots.find(x => x.mechanechesId === ids.mA);
+  const db = new DatabaseSync(path.join(srv.dataDir, 'mechaneches.db'));
+  db.prepare('UPDATE requests SET request_date = ? WHERE id = ?').run(addDays(start, -1), q.id); // made before that week
+  db.close();
+  const m = ok(await api.post('/api/meetings', { slotId: slot.id, studentId: ids.s4 }), 'book without a question').meeting;
+  assert.equal(m.isRequest, 1);
+  assert.equal(ok(await api.get('/api/requests?status=open'), 'open').requests.filter(x => x.id === q.id).length, 1, 'booked: still on her list');
+  ok(await api.post(`/api/meetings/${m.id}/status`, { status: 'completed', actualDate: m.date }), 'completed');
+  assert.equal(ok(await api.get('/api/requests?status=open'), 'open').requests.filter(x => x.id === q.id).length, 0, 'met: off the list');
+  assert.equal(ok(await api.get('/api/requests?status=done'), 'done').requests.filter(x => x.id === q.id).length, 1);
+  // marked done by hand / open again, delete
+  const q2 = ok(await api.post('/api/requests', { studentId: ids.s1, mechanechesId: ids.mB, byMechaneches: true }), 'request').request;
+  assert.equal(ok(await api.put(`/api/requests/${q2.id}`, { done: true }), 'done').request.done, 1);
+  assert.equal(ok(await api.put(`/api/requests/${q2.id}`, { done: false }), 'open').request.done, 0);
+  ok(await api.del(`/api/requests/${q2.id}`), 'delete');
+});
+
+test('new semester: the Meeting Tracker gets a line from today', async () => {
+  assert.deepEqual(ok(await api.get('/api/students/tracker'), 'tracker').semesters, []);
+  ok(await api.post('/api/students/classes', { changes: [{ id: ids.s2, className: '9C' }] }), 'new semester');
+  assert.deepEqual(ok(await api.get('/api/students/tracker'), 'tracker').semesters, [TODAY]);
+  ok(await api.post('/api/students/classes', { changes: [{ id: ids.s2, className: '9A' }] }), 'a correction soon after');
+  assert.deepEqual(ok(await api.get('/api/students/tracker'), 'tracker').semesters, [TODAY], 'no second line within 30 days');
+});
+
 test('payroll: first to last meeting + 15 minutes; a day with no times = hours unknown', async () => {
   const q = `from=${PAST_WEEK}&to=${addDays(PAST_WEEK, 6)}`;
   let p = ok(await api.get(`/api/reports/payroll?${q}`), 'payroll');
@@ -339,6 +372,7 @@ test('new school year: download first, then old weeks and missing girls are remo
   const girls = ok(await api.get('/api/students'), 'students').students;
   assert.deepEqual(girls.map(g => `${g.firstName} ${g.lastName} ${g.className}`).sort(), ['Ada Alpha 10A', 'Bea Beta 10A', 'Ella Epsilon 10B']);
   assert.equal(ok(await api.get('/api/weeks'), 'weeks').weeks.length, 0, 'old weeks gone');
+  assert.equal(ok(await api.get('/api/requests?status=all'), 'requests').requests.length, 0, 'requests gone');
   assert.equal(ok(await api.get('/api/year-archives'), 'archives').archives.length, 1, 'ending year kept as Excel');
   assert.equal(ok(await api.get('/api/templates'), 'templates').templates.length, 1, 'templates kept');
   assert.ok(fs.readdirSync(path.join(srv.dataDir, 'backups')).some(f => f.includes('newyear')), 'newyear backup');

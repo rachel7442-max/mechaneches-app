@@ -407,7 +407,7 @@ export function buildPlan(parsed, options = {}) {
   }
 
   if (noTitle.length) {
-    warnings.push(`New Mechanchos without a title in the file: ${noTitle.sort().join(', ')}. They will be called "Mrs. ..." - change it in Settings > Mechanchos if needed.`);
+    warnings.push(`New Mechanchos without a title in the file: ${noTitle.sort().join(', ')}. They will be called "Mrs. ..." - change it in Setup > Mechanchos if needed.`);
   }
 
   // --- Rooms (from Rooms sheet + template rooms) ---

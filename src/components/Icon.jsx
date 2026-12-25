@@ -26,6 +26,9 @@ const P = {
   alert: <><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9.5v4M12 17h.01" /></>,
   shield: <><path d="M12 3 4.5 6v6c0 4.4 3.2 7.8 7.5 9 4.3-1.2 7.5-4.6 7.5-9V6z" /><path d="m9 12 2 2 4-4" /></>,
   trash: <><path d="M4 7h16M10 11v6M14 11v6" /><path d="M5.5 7l1 12.5A1.5 1.5 0 0 0 8 21h8a1.5 1.5 0 0 0 1.5-1.5L18.5 7" /><path d="M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7" /></>,
+  checkbox: <><rect x="3.5" y="3.5" width="17" height="17" rx="3" /><path d="m8 12.5 3 3 5.5-6.5" /></>,
+  // a sheet with another sheet behind it (Reports)
+  papers: <><path d="M8 6V4.5A1.5 1.5 0 0 1 9.5 3H16l4 4v10.5a1.5 1.5 0 0 1-1.5 1.5H17" /><path d="M16 3v4h4" /><rect x="4" y="6" width="13" height="15" rx="1.5" /><path d="M7.5 11h6M7.5 14h6M7.5 17h4" /></>,
   database: <><ellipse cx="12" cy="5.5" rx="8" ry="3" /><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></>,
 };
 

@@ -24,7 +24,7 @@ export default function Settings({ user, sub }) {
   const tab = TABS.some(t => t.key === sub) ? sub : 'students';
   return (
     <>
-      <div className="page-head"><div><h1>Settings</h1></div></div>
+      <div className="page-head"><div><h1>Setup</h1></div></div>
       <OfficeAddress />
       <div className="tabs settings-tabs" role="tablist">
         {TABS.map(t => (

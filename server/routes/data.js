@@ -1,7 +1,7 @@
 // Students, Mechanchos, Rooms.
 import { all, get, run, transaction } from '../db.js';
 import { today } from '../dates.js';
-import { currentYearStart } from '../years.js';
+import { currentYearStart, semesterStarts, markSemesterStart } from '../years.js';
 import { bad, notFound, readBody } from '../http.js';
 import { parseClassList, fullKey } from '../excel/importer.js';
 import { clean, requireText, toBool, intOrNull, stripTitle, titleOf, printedName } from '../util.js';
@@ -100,7 +100,7 @@ export default function register(r) {
         ...(other ? { other: `${(m.fi || '').slice(0, 1)}${last.slice(0, 1)}`.toUpperCase(), otherName: m.display || m.mname } : {}),
       });
     }
-    return { meetings, today: today() };
+    return { meetings, today: today(), semesters: semesterStarts() };
   });
 
   // New semester: Excel with Name + Class and/or Mechaneches -> what would change (nothing saved; the window then sends
@@ -169,6 +169,7 @@ export default function register(r) {
         }
         if (changed) n++;
       }
+      if (n) markSemesterStart(today()); // the Meeting Tracker starts a new block of columns here
     });
     return { changed: n };
   });

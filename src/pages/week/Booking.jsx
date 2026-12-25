@@ -7,6 +7,7 @@ import {
 import { useLoad, Modal, ErrorBox, toast } from '../../components/ui.jsx';
 import { RemindersBox } from '../../components/Notes.jsx';
 import { MeetingsToggle } from './forms.jsx';
+import { requestLabel } from '../../components/Requests.jsx';
 
 const PRIORITY_ORDER = { high: 0, approaching: 1, low: 2 };
 
@@ -42,14 +43,20 @@ export function BookingTab({ data, students, locked, onChanged }) {
   const { data: noteData } = useLoad('/api/notes?status=open');
   const notesBy = new Map();
   for (const n of noteData?.notes || []) if (n.studentId) notesBy.set(n.studentId, [...(notesBy.get(n.studentId) || []), n]);
+  const { data: reqData } = useLoad('/api/requests?status=open');
 
   const mech = mechs.find(m => m.id === mechId) || mechs[0];
   const bySlot = new Map(meetings.filter(m => m.slotId).map(m => [m.slotId, m]));
   const herSlots = slots.filter(s => !s.isRemoved && s.mechanechesId === mech?.id);
   const herDays = [...new Set(herSlots.map(s => s.day))].sort();
   const shownSlots = herSlots.filter(s => dayFilter === 'all' || s.day === Number(dayFilter)).sort((a, b) => a.day - b.day || a.time.localeCompare(b.time));
-  const herStudents = students.filter(s => s.mechanechesId === mech?.id && matches(search, s.firstName, s.lastName, s.className)).sort(sortByPriority);
-  const requestedHere = meetings.filter(m => m.mechanechesId === mech?.id && m.isRequest);
+  // USER (Dec 2026): girls with an open REQUEST for this Mechaneches are on her list too (even if she isn't their own), at the top
+  const reqBy = new Map();
+  for (const q of reqData?.requests || []) if (q.mechanechesId === mech?.id && !reqBy.has(q.studentId)) reqBy.set(q.studentId, q); // important first
+  const reqOrder = q => (q ? (q.important ? 0 : 1) : 2);
+  const herStudents = students.filter(s => (s.mechanechesId === mech?.id || reqBy.has(s.id)) && matches(search, s.firstName, s.lastName, s.className))
+    .sort((a, b) => reqOrder(reqBy.get(a.id)) - reqOrder(reqBy.get(b.id)) || sortByPriority(a, b));
+  const requestedHere = meetings.filter(m => m.mechanechesId === mech?.id && m.isRequest && !reqBy.has(m.studentId));
 
   const slotLabel = s => `${DAYS[s.day]} ${formatTime(s.time)} with ${s.mechanechesDisplayName}`;
 
@@ -150,7 +157,7 @@ export function BookingTab({ data, students, locked, onChanged }) {
             {!locked && <button onClick={() => setPicking(true)}>All students…</button>}
           </div>
           <div className="legend small-text muted"><span className="badge red">High</span> <span className="badge amber">Approaching</span> <span className="badge green">Recently met</span></div>
-          {herStudents.map(s => <StudentRow key={s.id} s={s} notes={notesBy.get(s.id)} mechId={mech.id} selected={mode?.studentId === s.id} onClick={() => clickStudent(s)} />)}
+          {herStudents.map(s => <StudentRow key={s.id} s={s} notes={notesBy.get(s.id)} request={reqBy.get(s.id)} mechId={mech.id} selected={mode?.studentId === s.id} onClick={() => clickStudent(s)} />)}
           {!herStudents.length && <div className="empty">{search ? 'No match.' : 'No active students are assigned to her.'}</div>}
           {requestedHere.length > 0 && (
             <>
@@ -175,19 +182,22 @@ export function BookingTab({ data, students, locked, onChanged }) {
   );
 }
 
-function StudentRow({ s, notes = [], mechId, selected, onClick }) {
+function StudentRow({ s, notes = [], request, mechId, selected, onClick }) {
   const booked = s.thisWeek.filter(x => x.status !== 'rs' && x.status !== 'rsa');
   return (
-    <div className={`stu-row${selected ? ' selected' : ''}${booked.length ? ' booked' : ''}`} onClick={onClick} role="button" tabIndex={0}
+    <div className={`stu-row${selected ? ' selected' : ''}${booked.length ? ' booked' : ''}${request ? ' requested' : ''}`} onClick={onClick} role="button" tabIndex={0}
       onKeyDown={e => { if (e.key === 'Enter') onClick(); }}>
       <div className="stu-line">
         <strong>{s.firstName} {s.lastName}</strong> <span className="muted">{s.className}</span>
-        <span className={`badge ${PRIORITY[s.priority].cls}`}>{PRIORITY[s.priority].label}</span>
+        {request
+          ? <><span className="badge blue">{requestLabel(request)}</span>{request.important ? <span className="badge red">Important</span> : null}</>
+          : <span className={`badge ${PRIORITY[s.priority].cls}`}>{PRIORITY[s.priority].label}</span>}
       </div>
       <div className="small-text muted">
         {s.lastCompleted ? `Last met ${shortDate(s.lastCompleted)}` : 'Never met'}
         {s.nextBooking && <> · next booked {shortDate(s.nextBooking)}</>}
         {' · '}<MeetingsToggle studentId={s.id} />
+        {request?.comment && <>{' · '}<a href={`#/notes?request=${request.id}`} onClick={e => e.stopPropagation()} title={request.comment}>Note</a></>}
       </div>
       {notes.map(n => <div key={n.id} className="small-text note-inline"><Icon name="file" size={13} /> {n.text}</div>)}
       {s.needsReschedule && <div className="small-text flag-red">Needs reschedule (RS {shortDate(s.rsDate)})</div>}

@@ -37,6 +37,25 @@ export function listYears() {
   }).reverse();
 }
 
+// ---------- Semesters (USER, Dec 2026): saving "New semester" marks the day a semester starts; the Meeting Tracker draws
+// a line there. Kept in app_settings 'semester_starts' (JSON list of dates). Only this school year's count.
+const SEMESTER_KEY = 'semester_starts';
+export function semesterStarts() {
+  let list = [];
+  try { list = JSON.parse(get('SELECT value FROM app_settings WHERE key = ?', SEMESTER_KEY)?.value || '[]'); } catch { list = []; }
+  const ys = currentYearStart();
+  return list.filter(d => typeof d === 'string' && d > ys).sort();
+}
+/** A new semester starts today - unless one already started in the last 30 days (a second upload = corrections). */
+export function markSemesterStart(day) {
+  const list = semesterStarts();
+  const recent = list.some(d => Date.parse(day) - Date.parse(d) < 30 * 864e5);
+  if (recent) return;
+  const value = JSON.stringify([...list, day]);
+  if (get('SELECT key FROM app_settings WHERE key = ?', SEMESTER_KEY)) run('UPDATE app_settings SET value = ? WHERE key = ?', value, SEMESTER_KEY);
+  else run('INSERT INTO app_settings (key, value) VALUES (?, ?)', SEMESTER_KEY, value);
+}
+
 // ---------- End of year: the Excel must be downloaded before a new year can start (USER, Dec 2026) ----------
 const YEAR_END_KEY = 'yearend_download';
 export function markYearEndDownloaded() {

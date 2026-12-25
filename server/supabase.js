@@ -6,7 +6,7 @@ import { DB_FILE } from './paths.js';
 
 // In an order that respects the links between tables (a meeting needs its week, girl, etc. first).
 export const TABLES = ['users', 'sessions', 'mechanchos', 'rooms', 'students', 'student_photos', 'availability_templates', 'template_slots',
-  'weeks', 'week_slots', 'school_years', 'meetings', 'week_publications', 'notes', 'app_settings', 'uploaded_files', 'year_archives', 'change_log'];
+  'weeks', 'week_slots', 'school_years', 'meetings', 'week_publications', 'notes', 'requests', 'app_settings', 'uploaded_files', 'year_archives', 'change_log'];
 const NO_ID = new Set(['sessions', 'app_settings', 'student_photos', 'uploaded_files']);
 // Not in the backups: uploaded files (they would make each copy several MB bigger; the office has the originals) and
 // login sessions (a backup copied to a USB stick must not hold anyone's live login).
@@ -28,9 +28,11 @@ function copyUp(file, { replace = false } = {}) {
   const counts = {};
   try {
     transaction(() => {
-      if (replace) exec(`TRUNCATE ${TABLES.join(', ')} RESTART IDENTITY CASCADE`);
+      // A restore keeps the uploaded files: backups don't hold them, so emptying the table would lose them (Dec 2026).
+      const keep = replace ? new Set(['uploaded_files']) : new Set();
+      if (replace) exec(`TRUNCATE ${TABLES.filter(t => !keep.has(t)).join(', ')} RESTART IDENTITY CASCADE`);
       else if (!supabaseIsEmpty()) throw new Error('Supabase already has data. Nothing was copied.');
-      for (const table of TABLES) {
+      for (const table of TABLES.filter(t => !keep.has(t))) {
         const srcCols = new Set(src.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name));
         const cols = pgColumns(table).filter(c => srcCols.has(c));
         const rows = srcCols.size ? src.prepare(`SELECT ${cols.join(', ')} FROM ${table}`).all() : [];

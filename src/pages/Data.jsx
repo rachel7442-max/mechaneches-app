@@ -30,7 +30,7 @@ export default function Data() {
 
   return (
     <>
-      <div className="page-head"><div><h1>Data</h1></div></div>
+      <div className="page-head"><div><h1>Exports</h1></div></div>
       <div className="doc-grid">
         <div className="card doc-card">
           <h3>Girls' pages</h3>

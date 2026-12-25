@@ -10,7 +10,7 @@ const answers = new Map();
 let hearingOthers = backend !== 'supabase'; // SQLite: this server is the only one that writes
 
 // Screens' data that is the same for every logged-in person. NOT: login, staff, backups, files, server info, downloads.
-const CACHEABLE = /^\/api\/(dashboard|weeks(\/\d+(\/(students|print-data))?)?|students(\/tracker|\/\d+\/meetings)?|mechanchos|rooms|templates(\/\d+)?|notes|years|year-archives)$/;
+const CACHEABLE = /^\/api\/(dashboard|weeks(\/\d+(\/(students|print-data))?)?|students(\/tracker|\/\d+\/meetings)?|mechanchos|rooms|templates(\/\d+)?|notes|requests|years|year-archives)$/;
 
 export const cacheable = (method, pathname) => method === 'GET' && hearingOthers && CACHEABLE.test(pathname);
 

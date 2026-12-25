@@ -97,6 +97,7 @@ export default function register(r) {
       run('INSERT INTO year_archives (name, file_name, data, size, created_by) VALUES (?, ?, ?, ?, ?)',
         oldYear, `Mechaneches All Data ${oldYear}.xlsx`, archive.toString('base64'), archive.length, user?.displayName || user?.username || '');
       const notesDeleted = run('DELETE FROM notes').changes;
+      run('DELETE FROM requests'); // requests too (USER, Dec 2026: everything else from the past year is deleted)
       const fresh = preview(p.parsed, start); // re-check against the data as it is now
       run('INSERT INTO school_years (name, start_date) VALUES (?, ?)', name, start);
       const imported = applyPlan(p.parsed, fresh.plan, OPTIONS);

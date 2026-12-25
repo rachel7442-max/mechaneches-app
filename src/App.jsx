@@ -17,18 +17,19 @@ import Notes from './pages/Notes.jsx';
 import Reports from './pages/Reports.jsx';
 import Icon from './components/Icon.jsx';
 import SchoolLogo from './components/SchoolLogo.jsx';
-import Data from './pages/Data.jsx';
+import Exports from './pages/Data.jsx';
+import DataPage from './pages/DataPage.jsx';
 
 // Pages, in sidebar order. Later stages add Meeting Tracker, Notes, Publishing, Reports.
 const PAGES = [
   { path: 'dashboard', label: 'Dashboard', icon: 'home', component: Dashboard },
   { path: 'weeks', label: 'Weekly Scheduling', icon: 'calendar', component: Weeks },
   { path: 'publish', label: 'Print', icon: 'print', component: PublishHome, hidden: true }, // user: print from each week in Weekly Scheduling
-  { path: 'notes', label: 'Notes', icon: 'file', component: Notes },
-  { section: 'Data' },
+  { path: 'notes', label: 'Notes', icon: 'checkbox', component: Notes },
+  { section: 'Management' },
   { path: 'students', label: 'Meeting Tracker', icon: 'students', component: Students },
-  { path: 'data', label: 'Data', icon: 'import', component: Data },
-  { path: 'reports', label: 'Reports', icon: 'database', component: Reports },
+  { path: 'exports', label: 'Exports', icon: 'export', component: Exports }, // was "Data" (#/data) until Dec 2026
+  { path: 'reports', label: 'Reports', icon: 'papers', component: Reports },
   { path: 'mechanchos', label: 'Mechanchos', icon: 'mechanchos', component: Mechanchos, hidden: true }, // reached from Settings
   { path: 'rooms', label: 'Rooms', icon: 'rooms', component: Rooms, hidden: true }, // in Settings
   { path: 'templates', label: 'Weekly Template', icon: 'template', component: Templates, hidden: true }, // in Settings
@@ -36,7 +37,8 @@ const PAGES = [
   { path: 'import', label: 'Import from Excel', icon: 'import', component: ImportPage, hidden: true }, // in Settings
   { path: 'export', label: 'Export to Excel', icon: 'export', component: ExportPage, hidden: true }, // in Settings
   { section: 'System' },
-  { path: 'settings', label: 'Settings', icon: 'settings', component: Settings },
+  { path: 'settings', label: 'Setup', icon: 'settings', component: Settings }, // was "Settings" (USER, Dec 2026)
+  { path: 'data', label: 'Data', icon: 'database', component: DataPage }, // USER (Dec 2026): blank for now
 ];
 
 // Sidebar entries: hidden pages left out, and section headings that have nothing under them.

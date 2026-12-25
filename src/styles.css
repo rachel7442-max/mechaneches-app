@@ -635,6 +635,25 @@ th { font-weight: 600; }
 }
 .note-delete { flex-shrink: 0; min-height: 0; width: 28px; height: 28px; padding: 0; border: none; background: none; box-shadow: none; color: #b9a46a; border-radius: 6px; opacity: .7; }
 .note-delete:hover { color: var(--danger); background: var(--danger-soft); opacity: 1; }
+/* Notes page: Notes | Requests side by side (USER, Dec 2026) */
+.notes-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.notes-side .page-head { margin-bottom: 10px; }
+.notes-side .toolbar input[type=search] { flex: 1; min-width: 0; }
+@media (max-width: 860px) { .notes-split { grid-template-columns: 1fr; } }
+.note-comment { font-size: .88rem; color: var(--text-2); white-space: pre-wrap; margin-top: 3px; }
+.note-row.highlight { background: #fff8e1; box-shadow: inset 3px 0 0 #e2a823; }
+@media print {
+  .notes-split { display: block; }
+  body[data-print-side=notes] .side-requests, body[data-print-side=requests] .side-notes { display: none; }
+}
+.typepick { position: relative; }
+.typepick input { width: 100%; }
+.typepick-list { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 2px); max-height: 240px; overflow-y: auto;
+  background: #fff; border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); }
+.typepick-item { padding: 6px 10px; cursor: pointer; }
+.typepick-item:hover, .typepick-item.on { background: var(--primary-soft); }
+.stu-row.requested { border-left: 4px solid #2f6fbf; }
+.req-note-link { font-size: .85rem; }
 .office-address { background: var(--primary-soft); border: 1px solid #c8dbf3; border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; }
 
 /* Change classes window (Students page) */
@@ -665,6 +684,16 @@ th { font-weight: 600; }
 .td-who { font-size: 13px; font-weight: 600; color: #7a5200; margin-left: 2px; }
 .td-q { color: #667085; border-color: #d0d5dd; background: #f2f4f7; }
 .td-booked { color: var(--primary, #1f5fae); border-style: dashed; border-color: #9dbbe0; }
+/* meeting grid: one column per meeting, a line where a new semester starts, Name/Class/Mechaneches stay when scrolling sideways */
+.tracker-table th.tr-num { text-align: center; color: var(--muted); font-weight: 500; padding: 8px 2px; }
+.tracker-table td.tr-cell { padding: 6px 3px; text-align: center; border-left: 1px solid #eef1f5; }
+.tracker-table td.tr-cell .td { display: block; overflow: hidden; text-overflow: ellipsis; padding: 0 3px; }
+.tracker-table .sem-start { border-left: 3px solid #1c3d6e !important; }
+.tracker-table .tr-fix0, .tracker-table .tr-fix1, .tracker-table .tr-fix2 { position: sticky; z-index: 1; background: #fff; }
+.tracker-table .tr-fix0 { left: 0; } .tracker-table .tr-fix1 { left: 170px; } .tracker-table .tr-fix2 { left: 226px; box-shadow: 1px 0 0 var(--border); }
+.tracker-table thead th { z-index: 2; }
+.tracker-table thead th.tr-fix0, .tracker-table thead th.tr-fix1, .tracker-table thead th.tr-fix2 { z-index: 3; background: #f8fafc; }
+.tracker-table tr.clickable:hover .tr-fix0, .tracker-table tr.clickable:hover .tr-fix1, .tracker-table tr.clickable:hover .tr-fix2 { background: #f6f9fd; }
 .tracker-legend { margin: 10px 14px; }
 .tracker-legend span { padding: 0 4px; border-radius: 3px; }
 

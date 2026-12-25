@@ -262,7 +262,7 @@ export function GirlSheets() {
       <style>{`@page { size: ${paper === 'A4' ? 'A4' : 'letter'} portrait; margin: 0; }`}</style>
       <div className="print-toolbar no-print">
         {one ? <button onClick={() => window.history.back()}><Icon name="arrowLeft" size={18} /> Back</button>
-          : <a className="btn" href="#/data"><Icon name="arrowLeft" size={18} /> Back</a>}
+          : <a className="btn" href="#/exports"><Icon name="arrowLeft" size={18} /> Back</a>}
         <div className="print-title"><strong>{one ? 'Her page' : "Girls' pages"}</strong>{!one && <span className="muted"> · {girls.length}</span>}</div>
         {!one && <>
         <select value={sort} onChange={e => setOpt('sort', e.target.value === 'mech' ? 'mech' : '')} aria-label="Order" style={{ width: 'auto', minHeight: 34, padding: '4px 30px 4px 10px' }}>

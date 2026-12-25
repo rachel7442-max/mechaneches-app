@@ -4,6 +4,7 @@ import { bad, notFound, HttpError } from './http.js';
 import { DAYS, formatTime } from './util.js';
 import { addDays, sundayOf, dayOfWeek, today, isIsoDate } from './dates.js';
 import { currentYearStart } from './years.js';
+import { hasOpenRequest } from './routes/requests.js';
 
 export const STATUS_LABEL = { scheduled: 'Scheduled', completed: 'Completed', rs: 'RS', rsa: 'RSA' };
 
@@ -237,7 +238,8 @@ function bookingWarnings(slot, student, { exceptMeetingId = 0, asRequest = false
   for (const o of other) {
     warnings.push(`${name} is already booked this week: ${DAYS[dayOfWeek(o.meeting_date)]} ${formatTime(o.start_time)} with ${o.mechaneches_name}.`);
   }
-  if (slot.mechaneches_id && student.mechaneches_id !== slot.mechaneches_id && !asRequest) {
+  // (an open request for this girl with this Mechaneches = no question: that is what the office asked for)
+  if (slot.mechaneches_id && student.mechaneches_id !== slot.mechaneches_id && !asRequest && !hasOpenRequest(student.id, slot.mechaneches_id)) {
     warnings.push(student.mechaneches_id
       ? `${name}'s Mechaneches is ${student.mech_display}, not ${slot.mech_display}. It will be recorded as "Requested by ${slot.mech_display}".`
       : `${name} has no assigned Mechaneches. It will be recorded as "Requested by ${slot.mech_display}".`);

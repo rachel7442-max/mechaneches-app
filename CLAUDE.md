@@ -40,7 +40,7 @@ server/migrations-pg/    Supabase migrations (001 = whole layout = SQLite 001-00
                          separate from SQLite's. A schema change needs a file in BOTH folders.
 server/supabase.js       copy SQLite file <-> Supabase (first switch-over, backups, restore), hourly keep-awake
 server/live.js           live updates: /api/events (Server-Sent Events) + Postgres LISTEN/NOTIFY between computers
-scripts/supabase.js      status | backup | restore <backup file>  (restore replaces everything in Supabase, asks YES)
+scripts/supabase.js      status | backup | restore <backup file>  (restore replaces everything in Supabase, asks YES; keeps uploaded files - backups do not hold them)
 server/migrations/NNN_*.sql   numbered migrations, each run once (schema_migrations table). NEVER edit an applied one.
 server/auth.js           scrypt hashing, DB-backed sessions (cookie mech_session, 7 days, HttpOnly, SameSite=Lax)
 server/backup.js         backups + schedule
@@ -275,8 +275,10 @@ Mechaneches on meeting rows).
 - BACK ARROW (USER, Dec 2026): every screen shows "← Back" (history.back()) at the top when there is an earlier app screen in
   this tab: each history entry stores history.state.mechDepth (App.jsx useHashRoute); any replaceState must keep
   history.state (Week goTab does). Print pages keep their own Back button.
-- Sidebar (user request) = daily work only: Dashboard, Weekly Scheduling, Notes, then heading "Data": Meeting Tracker (= the
-  Students page, #/students, renamed Dec 2026), Data, Reports; then Settings. No "Scheduling" heading. The sidebar "Print"
+- Sidebar (user request) = daily work only: Dashboard, Weekly Scheduling, Notes (checkbox icon), then heading "Management":
+  Meeting Tracker (= the Students page, #/students), Exports (#/exports, pages/Data.jsx, was "Data"), Reports (two-papers icon);
+  then heading "System": Setup (= the Settings page, #/settings, shown as "Setup" everywhere), Data (#/data, pages/DataPage.jsx,
+  database icon, BLANK for now - USER Dec 2026). No "Scheduling" heading. The sidebar "Print"
   page (#/publish) is hidden (user, Dec 2026): each week row in Weekly Scheduling has a Print button → #/weeks/ID?tab=publish. ALL SETUP is in
   Settings tabs (`#/settings/<tab>`): students (add/edit), mechanchos, rooms, template, staff (add, reset,
   DELETE, own password), excel (downloads only; USER Dec 2026: the general Excel upload was removed from Settings - girls come in via School year + New semester; #/import still works hidden, e.g. for an empty system), year, backups. Old pages (#/mechanchos, #/rooms, #/templates, #/import,
@@ -290,6 +292,11 @@ Mechaneches on meeting rows).
   First+Last; matched by whole name; empty class cell = unchanged) → POST /api/students/classes/preview (saves nothing) fills
   the single-girls list (yellow = changes, editable) → Save → POST /api/students/classes {changes:[{id,className}]}. A class change (also the single edit form) updates
   class_name on her not-yet-happened scheduled meetings (date >= today); past meetings keep the old class.
+- MEETING TRACKER GRID (USER, Dec 2026): one COLUMN per meeting (1, 2, 3… so meeting 7 of every girl is under each other),
+  Name/Class/Mechaneches sticky when scrolling sideways. Saving "New semester" (POST /api/students/classes, any change)
+  records today in app_settings 'semester_starts' (JSON; not again within 30 days = corrections; only dates after the year
+  start count; /api/students/tracker returns `semesters`). Each semester = its own block of columns after a thick line,
+  as wide as the girl with the most meetings in it, numbering from 1 again (trackerGrid in Students.jsx).
 - Students page = like the Master Grid's Meeting Tracker (USER, Dec 2026): Name ("Last, First"; count of girls UNDER the table) | Class | Mechaneches (own colour) | all her
   meeting dates this school year across the row, oldest first (GET /api/students/tracker, one query): GREEN = happened,
   YELLOW = happened with ANOTHER Mechaneches (is_request or mechaneches_id <> assigned; her initials after the date, first
@@ -297,6 +304,19 @@ Mechaneches on meeting rows).
   red = did not happen (no "RS" text, USER; reason in tooltip), grey "?" = past but not marked, dashed blue = booked (future). No Mechaneches colours (user).
   Narrow fixed Name/Class/Mechaneches columns so ~8 dates fit on one line. Only the TABLE scrolls (title, buttons, filters, column headings
   stay on screen; colour key + girl count at the END of the scroll; .tracker-page flex column, screens wider than 860px). Click a row = edit her. Sort/filter kept.
+
+## Requests (Dec 2026) — SQLite 012 / PG 011, server/routes/requests.js, src/components/Requests.jsx
+- Notes page is split down the middle: Notes (left) | Requests (right), each with its own Print (prints only that side:
+  body[data-print-side]) and "+" button, Open/Done/All + search.
+- Request = girl + Mechaneches (both required, type-to-find pickers) + Requested by girl (default ticked) / by Mechaneches
+  + Important + Comments; request_date = the day it was made. Open until a COMPLETED meeting of that girl with that
+  Mechaneches dated on/after request_date, or marked done by hand (✓; click again = open again). Trash = delete.
+- Booking screen: open requests put the girl on that Mechaneches's list (even if not her own) at the TOP (important first),
+  badge "Requested by girl / Mechaneches / girl & Mechaneches" instead of the priority, red "Important", and a "Note"
+  link (if a comment) -> #/notes?request=ID (opens that request). Booking her there asks no "not her Mechaneches" question
+  (hasOpenRequest in bookingWarnings); the meeting is still is_request, so it shows on that Mechaneches's pages.
+- New school year deletes all requests (like notes). Deleting a girl / Mechaneches deletes her requests (ON DELETE CASCADE).
+- Marking window says "Reschedule" (was "RS – Reschedule", USER).
 
 ## Publishing (stage 4) — migration 004, server/publishing.js, src/pages/Print.jsx, Week.jsx PublishTab
 - USER REQUEST: the word "publish" is NOT shown anywhere. Sidebar / step 4 / buttons say "Print"; status `published` is shown
@@ -358,7 +378,7 @@ Mechaneches on meeting rows).
   identical between SQLite and Supabase; new school year, import, backup, restore, live updates between two servers.
 
 ## Girls' pages, photos, logo, Data tab (Dec 2026)
-- Sidebar "Data" (src/pages/Data.jsx): Girls' pages print (#/print/girls?sort=name|mech&mech=, one girl per page, photo top-right,
+- Sidebar "Exports" (src/pages/Data.jsx, #/exports; was "Data"): Girls' pages print (#/print/girls?sort=name|mech&mech=, one girl per page, photo top-right,
   Date | Synopsis | Follow-up table), Picture page upload (Word .docx only, server/docx.js reads pictures + nearby names,
   matchGirl; preview lets the office fix the matches) / download, Girls list download (the file used at the new school year).
 - student_photos (SQLite 007 / PG 006) = one JPEG data URL per girl (shrunk in the browser); photo box on her record.

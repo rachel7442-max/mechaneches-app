@@ -14,6 +14,7 @@ export default function Students() {
   const { data, error, reload } = useLoad('/api/students');
   const { data: mechData } = useLoad('/api/mechanchos');
   const { data: tracker } = useLoad('/api/students/tracker');
+  const grid = useMemo(() => trackerGrid(tracker), [tracker]);
   const [search, setSearch] = useState('');
   const [cls, setCls] = useState('');
   const [mech, setMech] = useState(hashParam('mech') || '');
@@ -74,18 +75,31 @@ export default function Students() {
 
       <div className="card tight tracker-card">
         <div className="table-wrap tracker-scroll">
-          <table className="students-table tracker-table">
-            <colgroup><col style={{ width: 170 }} /><col style={{ width: 56 }} /><col style={{ width: 118 }} /><col /></colgroup>
-            <thead><tr><th>Name</th><th>Class</th><th>Mechaneches</th><th>Meetings</th></tr></thead>
+          {/* USER (Dec 2026): a neat grid - meeting 1, 2, 3... each in its own column; a new semester starts a new block of
+              columns after a line (block width = the girl with the most meetings in that semester). */}
+          <table className="students-table tracker-table" style={{ width: 344 + grid.cols * DATE_W }}>
+            <colgroup><col style={{ width: 170 }} /><col style={{ width: 56 }} /><col style={{ width: 118 }} />
+              {Array.from({ length: grid.cols }, (_, i) => <col key={i} style={{ width: DATE_W }} />)}</colgroup>
+            <thead><tr><th className="tr-fix0">Name</th><th className="tr-fix1">Class</th><th className="tr-fix2">Mechaneches</th>
+              {grid.blocks.flatMap((n, b) => Array.from({ length: n }, (_, i) => (
+                <th key={`${b}-${i}`} className={`tr-num${b && !i ? ' sem-start' : ''}`} title={b && !i ? `New semester from ${shortDate(grid.starts[b - 1])}` : undefined}>{i + 1}</th>)))}
+              {!grid.cols && <th />}</tr></thead>
             <tbody>
-              {sorted.map(s => (
-                <tr key={s.id} className="clickable" onClick={() => setEditing(s)}>
-                  <td className="tr-name">{s.lastName}, {s.firstName}</td>
-                  <td>{s.className}</td>
-                  <td className="tr-mech">{s.mechanechesName || '—'}</td>
-                  <td><div className="tr-dates">{(tracker?.meetings[s.id] || []).map(m => <TrackerDate key={m.id} m={m} today={tracker.today} />)}</div></td>
-                </tr>
-              ))}
+              {sorted.map(s => {
+                const parts = grid.split(tracker?.meetings[s.id] || []);
+                return (
+                  <tr key={s.id} className="clickable" onClick={() => setEditing(s)}>
+                    <td className="tr-name tr-fix0">{s.lastName}, {s.firstName}</td>
+                    <td className="tr-fix1">{s.className}</td>
+                    <td className="tr-mech tr-fix2">{s.mechanechesName || '—'}</td>
+                    {grid.blocks.flatMap((n, b) => Array.from({ length: n }, (_, i) => {
+                      const m = parts[b][i];
+                      return <td key={`${b}-${i}`} className={`tr-cell${b && !i ? ' sem-start' : ''}`}>{m && <TrackerDate m={m} today={tracker.today} />}</td>;
+                    }))}
+                    {!grid.cols && <td />}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
           {!shown.length && <div className="empty">{students.length ? 'No students match your search.' : 'No students yet. Add one, or import your Excel workbook.'}</div>}
@@ -216,6 +230,23 @@ function SemesterForm({ students, classes, mechanchos, onClose, onSaved }) {
       </div>
     </Modal>
   );
+}
+
+const DATE_W = 84; // one meeting column
+
+/** Meeting columns: one block per semester (USER, Dec 2026), each as wide as the girl with the most meetings in it. */
+function trackerGrid(tracker) {
+  const starts = tracker?.semesters || [];
+  const split = list => {
+    const parts = starts.map(() => []).concat([[]]);
+    for (const m of list) { let b = 0; while (b < starts.length && m.date >= starts[b]) b++; parts[b].push(m); }
+    return parts;
+  };
+  const blocks = starts.map(() => 0).concat([0]);
+  for (const list of Object.values(tracker?.meetings || {})) split(list).forEach((p, b) => { blocks[b] = Math.max(blocks[b], p.length); });
+  // an empty block before a line still gets one column, so the line shows where the new semester starts
+  for (let b = 0; b < blocks.length - 1; b++) if (!blocks[b]) blocks[b] = 1;
+  return { starts, blocks, cols: blocks.reduce((a, n) => a + n, 0), split };
 }
 
 /** One date in the tracker row: green = happened, yellow = happened with another Mechaneches (her initials after the date),

@@ -33,7 +33,7 @@ export default function Login({ needsSetup, offline, offlineMessage, onRetry, on
         <div className="login-logo"><SchoolLogo className="login-school-logo" fallback={<Logo size={52} />} /></div>
         <h1>{needsSetup ? 'Welcome! Create the first office account' : 'Mechaneches Meetings'}</h1>
         <p className="sub">{needsSetup
-          ? 'This is the first time the system is being used. Create an account for yourself. You can add more office staff later in Settings.'
+          ? 'This is the first time the system is being used. Create an account for yourself. You can add more office staff later in Setup.'
           : 'Office staff login'}</p>
         <ErrorBox error={error} />
         <div className="field"><label>Username

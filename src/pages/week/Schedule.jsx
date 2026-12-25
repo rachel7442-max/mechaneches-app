@@ -78,7 +78,7 @@ export function ScheduleTab({ data, onMeeting, onChanged, showFilters = true, ed
             } : {
               key: x.key, groupStart,
               onClick: editing && x.m.status !== 'rs' && x.m.status !== 'rsa' ? () => setLm(x.m) : () => onMeeting(x.m),
-              title: x.m.status === 'rs' || x.m.status === 'rsa' ? `RS – ${RS_REASONS[x.m.rsReason] || ''}${x.m.rsNote ? `: ${x.m.rsNote}` : ''}` : editing ? 'Click to move, swap or take her off this week' : 'Click to mark Completed / RS',
+              title: x.m.status === 'rs' || x.m.status === 'rsa' ? `RS – ${RS_REASONS[x.m.rsReason] || ''}${x.m.rsNote ? `: ${x.m.rsNote}` : ''}` : editing ? 'Click to move, swap or take her off this week' : 'Click to mark Completed / Reschedule',
               className: x.m.status === 'rs' || x.m.status === 'rsa' ? 'is-rs' : x.m.status === 'completed' ? 'is-done' : '',
               cells: [
                 timeCell(x, `${DAYS[x.day]} – ${x.m.studentName}`),
@@ -154,7 +154,7 @@ export function StatusForm({ meeting, onClose, onSaved }) {
           {meeting.isRequest ? <><br /><span className="badge blue">Requested by {meeting.mechanechesName}</span> <span className="muted small-text">(her Mechaneches: {meeting.assignedMechanechesDisplayName || 'none'})</span></> : null}
         </p>
         <div className="status-choice">
-          {[['scheduled', 'Scheduled', 'Not happened yet'], ['completed', 'Completed', 'The meeting took place'], ['rs', 'RS – Reschedule', "Didn't happen, needs a new time"]].map(([v, l, h]) => (
+          {[['scheduled', 'Scheduled', 'Not happened yet'], ['completed', 'Completed', 'The meeting took place'], ['rs', 'Reschedule', "Didn't happen, needs a new time"]].map(([v, l, h]) => (
             <label key={v} className={`status-opt${form.status === v ? ' on' : ''}`}>
               <input type="radio" name="status" checked={form.status === v} onChange={() => set('status')(v)} />
               <span><strong>{l}</strong><br /><span className="muted small-text">{h}</span></span>

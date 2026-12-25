@@ -20,6 +20,7 @@ import adminRoutes from './routes/admin.js';
 import weekRoutes from './routes/weeks.js';
 import yearRoutes from './routes/years.js';
 import noteRoutes from './routes/notes.js';
+import requestRoutes from './routes/requests.js';
 import reportRoutes from './routes/reports.js';
 import photoRoutes from './routes/photos.js';
 
@@ -69,6 +70,7 @@ adminRoutes(router);
 weekRoutes(router);
 yearRoutes(router);
 noteRoutes(router);
+requestRoutes(router);
 reportRoutes(router);
 photoRoutes(router);
 router.get('/api/events', () => {}); // live updates (handled above)
