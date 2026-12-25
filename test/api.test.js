@@ -274,6 +274,9 @@ test('requests: a girl for another Mechaneches, on her list until the meeting ha
   ok(await api.post(`/api/meetings/${m.id}/status`, { status: 'completed', actualDate: m.date }), 'completed');
   assert.equal(ok(await api.get('/api/requests?status=open'), 'open').requests.filter(x => x.id === q.id).length, 0, 'met: off the list');
   assert.equal(ok(await api.get('/api/requests?status=done'), 'done').requests.filter(x => x.id === q.id).length, 1);
+  // her Mechaneches window lists girls she met who are not hers
+  const others = ok(await api.get(`/api/mechanchos/${ids.mA}`), 'mech').others;
+  assert.deepEqual(others.find(o => o.id === ids.s4)?.dates, [m.date]);
   // marked done by hand / open again, delete
   const q2 = ok(await api.post('/api/requests', { studentId: ids.s1, mechanechesId: ids.mB, byMechaneches: true }), 'request').request;
   assert.equal(ok(await api.put(`/api/requests/${q2.id}`, { done: true }), 'done').request.done, 1);

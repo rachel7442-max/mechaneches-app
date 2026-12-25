@@ -89,6 +89,7 @@ START-APP-MAC.command    Mac double-click launcher
   ("R", no dot) (USER Dec 2026, SQLite 011 / PG 010) + `display_name` = "Title Lastname" ("Mrs. Levy", printouts), always built
   from title + last name on save (`printedName`; `titleOf` reads the title back from a printed name for imports).
   Settings -> Mechanchos table: Title | First initial | Last name | Phone | Email | Students | Weekly slots | Status.
+  Her window: Assigned students, then "Other girls" = girls she met / is booked with this school year who aren't hers (+ dates).
   Linking "Mrs. Levy" → "Levy" strips titles: Mrs, Mr, Ms, Miss, Rebbetzin, Rabbi, Morah, Moreh, Dr.
 - STUDENTS have no active/inactive any more (USER, Dec 2026: a girl who leaves is deleted; the `active` column stays, always 1;
   an Active column in Excel is ignored; not exported). Mechanchos/rooms/staff can still be deactivated. Permanent delete
@@ -262,8 +263,8 @@ Mechaneches on meeting rows).
   ("Room 2 is already used at this time by …", `weekRoomClash`), like template slots. Also asked on "Change the time" and on
   restoring a removed slot (restore also REFUSES if that Mechaneches has another slot at that day+time). Last-minute add with a girl: room + booking warnings come in ONE 409 (one "Save anyway?").
   Trash: hidden on booked slots; on a slot ADDED this week it deletes for good, so it asks first.
-- Notice board printout (.board-paper): bigger text (.84rem), more row space, stronger lines, 6mm paper padding; time and
-  teacher never wrap. Checked: fits one A4 landscape page.
+- Notice board printout (.board-paper): bigger text (.84rem), more row space, stronger lines, 6mm paper padding; time never
+  wraps, girl's and Mechaneches's names may wrap (USER, Dec 2026). Checked: fits one A4 landscape page.
 - Availability / template grids (internal): short Mechaneches name (title in tooltip), columns Time | Mechaneches | Room,
   booked = green dot (tooltip = girl), week changes shown by row colour + legend (no per-row badges), "+" icon to add.
   Tested at ~1250px window width (user's browser is narrower than 1440). `SHOT_W=1250` for scripts/screenshots.mjs.
@@ -296,7 +297,7 @@ Mechaneches on meeting rows).
   Name/Class/Mechaneches sticky when scrolling sideways. Saving "New semester" (POST /api/students/classes, any change)
   records today in app_settings 'semester_starts' (JSON; not again within 30 days = corrections; only dates after the year
   start count; /api/students/tracker returns `semesters`). Each semester = its own block of columns after a thick line,
-  as wide as the girl with the most meetings in it, numbering from 1 again (trackerGrid in Students.jsx).
+  as wide as the girl with the most meetings in it, numbering from 1 again (trackerGrid in Students.jsx). Columns 70px.
 - Students page = like the Master Grid's Meeting Tracker (USER, Dec 2026): Name ("Last, First"; count of girls UNDER the table) | Class | Mechaneches (own colour) | all her
   meeting dates this school year across the row, oldest first (GET /api/students/tracker, one query): GREEN = happened,
   YELLOW = happened with ANOTHER Mechaneches (is_request or mechaneches_id <> assigned; her initials after the date, first

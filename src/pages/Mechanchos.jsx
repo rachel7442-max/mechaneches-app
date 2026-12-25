@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { api, matches, DAYS, formatTime } from '../api.js';
+import { api, matches, DAYS, formatTime, shortDate } from '../api.js';
 import { useLoad, Modal, ErrorBox, ActiveBadge, Loading, useForm, useSaver, toast, DeleteButton } from '../components/ui.jsx';
 
 export default function Mechanchos() {
@@ -121,6 +121,16 @@ function MechForm({ mech, onClose, onSaved }) {
             </div>
           ) : <p className="muted">No active students are assigned.</p>}
           <p style={{ marginTop: 8 }}><a href={`#/students?mech=${mech.id}`} onClick={onClose}>Open these girls in the Meeting Tracker →</a></p>
+
+          {detail.others?.length > 0 && (<>
+            <h3 style={{ marginTop: 18 }}>Other girls ({detail.others.length})</h3>
+            <div className="table-wrap" style={{ maxHeight: 280, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
+              <table>
+                <thead><tr><th>Name</th><th>Class</th><th>Meetings</th></tr></thead>
+                <tbody>{detail.others.map(o => <tr key={o.id}><td>{o.name}</td><td>{o.className}</td><td>{o.dates.map(shortDate).join(', ')}</td></tr>)}</tbody>
+              </table>
+            </div>
+          </>)}
 
           <h3 style={{ marginTop: 18 }}>Weekly template slots ({detail.slots.length})</h3>
           {detail.slots.length ? (

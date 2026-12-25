@@ -184,7 +184,19 @@ export default function register(r) {
     const slots = all(`SELECT s.id, s.day_of_week AS day, s.period, s.start_time AS time, t.name AS template, r.name AS room
       FROM template_slots s JOIN availability_templates t ON t.id = s.template_id LEFT JOIN rooms r ON r.id = s.room_id
       WHERE s.mechaneches_id = ? ORDER BY t.name COLLATE NOCASE, s.day_of_week, s.start_time, s.id`, m.id);
-    return { mechaneches: m, students, slots };
+    // USER (Dec 2026): girls who met / are booked with her this school year but are not hers (requests, covering)
+    const byGirl = new Map();
+    for (const r of all(`SELECT mt.student_id AS id, mt.student_name AS name, mt.class_name AS className,
+      COALESCE(mt.actual_date, mt.meeting_date) AS date
+      FROM meetings mt LEFT JOIN students s ON s.id = mt.student_id
+      WHERE mt.mechaneches_id = ? AND mt.status IN ('scheduled', 'completed') AND mt.meeting_date >= ?
+        AND mt.student_id IS NOT NULL AND (s.mechaneches_id IS NULL OR s.mechaneches_id <> ?)
+      ORDER BY mt.meeting_date, mt.id`, m.id, currentYearStart(), m.id)) {
+      if (!byGirl.has(r.id)) byGirl.set(r.id, { id: r.id, name: r.name, className: r.className, dates: [] });
+      byGirl.get(r.id).dates.push(r.date);
+    }
+    const others = [...byGirl.values()].sort((a, b) => a.name.localeCompare(b.name));
+    return { mechaneches: m, students, slots, others };
   });
 
   r.post('/api/mechanchos', ({ body }) => {

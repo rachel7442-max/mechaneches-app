@@ -197,7 +197,7 @@ function StudentRow({ s, notes = [], request, mechId, selected, onClick }) {
         {s.lastCompleted ? `Last met ${shortDate(s.lastCompleted)}` : 'Never met'}
         {s.nextBooking && <> · next booked {shortDate(s.nextBooking)}</>}
         {' · '}<MeetingsToggle studentId={s.id} />
-        {request?.comment && <>{' · '}<a href={`#/notes?request=${request.id}`} onClick={e => e.stopPropagation()} title={request.comment}>Note</a></>}
+        {request?.comment && <a className="req-note-link" href={`#/notes?request=${request.id}`} onClick={e => e.stopPropagation()} title={request.comment}>Note</a>}
       </div>
       {notes.map(n => <div key={n.id} className="small-text note-inline"><Icon name="file" size={13} /> {n.text}</div>)}
       {s.needsReschedule && <div className="small-text flag-red">Needs reschedule (RS {shortDate(s.rsDate)})</div>}

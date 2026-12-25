@@ -653,7 +653,7 @@ th { font-weight: 600; }
 .typepick-item { padding: 6px 10px; cursor: pointer; }
 .typepick-item:hover, .typepick-item.on { background: var(--primary-soft); }
 .stu-row.requested { border-left: 4px solid #2f6fbf; }
-.req-note-link { font-size: .85rem; }
+.req-note-link { float: right; }
 .office-address { background: var(--primary-soft); border: 1px solid #c8dbf3; border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; }
 
 /* Change classes window (Students page) */
@@ -687,7 +687,8 @@ th { font-weight: 600; }
 /* meeting grid: one column per meeting, a line where a new semester starts, Name/Class/Mechaneches stay when scrolling sideways */
 .tracker-table th.tr-num { text-align: center; color: var(--muted); font-weight: 500; padding: 8px 2px; }
 .tracker-table td.tr-cell { padding: 6px 3px; text-align: center; border-left: 1px solid #eef1f5; }
-.tracker-table td.tr-cell .td { display: block; overflow: hidden; text-overflow: ellipsis; padding: 0 3px; }
+.tracker-table td.tr-cell .td { display: block; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; font-size: 13px; }
+.tracker-table td.tr-cell .td-who { font-size: 12px; margin-left: 1px; }
 .tracker-table .sem-start { border-left: 3px solid #1c3d6e !important; }
 .tracker-table .tr-fix0, .tracker-table .tr-fix1, .tracker-table .tr-fix2 { position: sticky; z-index: 1; background: #fff; }
 .tracker-table .tr-fix0 { left: 0; } .tracker-table .tr-fix1 { left: 170px; } .tracker-table .tr-fix2 { left: 226px; box-shadow: 1px 0 0 var(--border); }
@@ -817,7 +818,8 @@ button.slot-del:hover { color: var(--danger); background: #fdeeec; }
 .board-paper .sched-dayname { font-size: .95rem; padding: 5px; }
 .board-paper .sched-table th { font-size: .78rem; padding: 5px 5px; }
 .board-paper .sched-table td { font-size: .84rem; padding: 5px 5px; line-height: 1.25; border-bottom: 1px solid #d5deeb; }
-.board-paper .sched-table td:nth-child(1), .board-paper .sched-table td:nth-child(3) { white-space: nowrap; } /* time, teacher; a long girl's name may wrap */
+.board-paper .sched-table td:nth-child(1) { white-space: nowrap; } /* time; girl's and teacher's names may wrap (USER, Dec 2026) */
+.board-paper .sched-table td:nth-child(3) { white-space: normal; }
 .board-paper .sched-table tr.group-start td { border-top: 2px solid #9fb6d8; }
 .board-paper .sched-grid, .board-paper .sched-day { border-color: #9fb6d8; }
 

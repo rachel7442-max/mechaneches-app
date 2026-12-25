@@ -232,7 +232,7 @@ function SemesterForm({ students, classes, mechanchos, onClose, onSaved }) {
   );
 }
 
-const DATE_W = 84; // one meeting column
+const DATE_W = 70; // one meeting column (USER: narrow, so more meetings fit)
 
 /** Meeting columns: one block per semester (USER, Dec 2026), each as wide as the girl with the most meetings in it. */
 function trackerGrid(tracker) {
