@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { db, backend, openSqlite } from './db.js';
 import { copySupabaseToSqlite } from './supabase.js';
 import { BACKUP_DIR } from './paths.js';
+import { checkData, verifyBackup } from './datacheck.js';
 
 const KEEP_NEWEST = 20, KEEP_DAYS = 60;
 const KEEP_FOREVER = new Set(['newyear', 'import', 'supabase']); // the only copy of a deleted year / of the data before a big change
@@ -72,10 +73,25 @@ function hasBackupToday() {
 }
 
 /** Startup backup + a daily backup (checked every hour, so it also works if the server runs for weeks). */
+// + the automatic data check (datacheck.js): every hour, and each scheduled backup is opened and compared with the data.
 export function startBackupSchedule(log = console.log) {
-  try { log(`Startup backup created: ${makeBackup('startup')}`); } catch (e) { log(`Startup backup FAILED: ${e.message}`); }
+  const backup = reason => {
+    const file = makeBackup(reason);
+    log(`${reason === 'startup' ? 'Startup' : 'Daily'} backup created: ${file}`);
+    const v = verifyBackup(path.join(BACKUP_DIR, file));
+    if (!v.ok) log(`Backup check FAILED: ${v.note}`);
+  };
+  const check = () => {
+    try {
+      const r = checkData();
+      if (r.problems.length) log(`Data check FAILED: ${r.problems.map(p => `${p.count} ${p.what}`).join(', ')}`);
+    } catch (e) { log(`Data check could not run: ${e.message}`); }
+  };
+  try { backup('startup'); } catch (e) { log(`Startup backup FAILED: ${e.message}`); }
+  check();
   setInterval(() => {
-    try { if (!hasBackupToday()) log(`Daily backup created: ${makeBackup('daily')}`); }
+    try { if (!hasBackupToday()) backup('daily'); }
     catch (e) { log(`Daily backup FAILED: ${e.message}`); }
+    check();
   }, 60 * 60 * 1000).unref();
 }

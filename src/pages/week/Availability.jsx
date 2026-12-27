@@ -51,7 +51,7 @@ export function AvailabilityTab({ data, locked, onEdit, onAdd, onLoadDay, onDone
   return (
     <>
       <div className="toolbar no-print">
-        {!locked && <button className="primary" onClick={() => onAdd(Math.min(days.length ? days[days.length - 1].d : 0, 4))}>+ Add a slot for this week</button>}
+        {!locked && <button className="primary" onClick={() => onAdd([...days].reverse().find(x => x.d < 5)?.d ?? 0)}>+ Add a slot for this week</button>}
         {!locked && <button onClick={onLoadDay}>Use another template for a day…</button>}
         <span className="count">{changes ? `${changes} change(s) for this week` : 'Same as the template'}</span>
       </div>

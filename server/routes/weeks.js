@@ -1,7 +1,7 @@
 // Stage 2: weekly scheduling API.
 import { all, get, run, transaction } from '../db.js';
 import { bad, notFound, HttpError } from '../http.js';
-import { clean, requireTime, intOrNull } from '../util.js';
+import { clean, requireTime, intOrNull, DAYS, formatTime } from '../util.js';
 import { isIsoDate, sundayOf, addDays, today } from '../dates.js';
 import { currentYearStart } from '../years.js';
 import { printData, publishWeek } from '../publishing.js';
@@ -25,11 +25,23 @@ function slotBody(body) {
  *  USER (Dec 2026): ask first. Call it inside the transaction that saves the slot. */
 function weekRoomWarning(weekId, f, exceptId) {
   if (!f.room) return null;
-  const other = get(`SELECT COALESCE(m.display_name, m.short_name, '') AS who, r.name AS room FROM week_slots s
-    LEFT JOIN mechanchos m ON m.id = s.mechaneches_id LEFT JOIN rooms r ON r.id = s.room_id
+  const others = all(`SELECT COALESCE(m.display_name, m.short_name, '') AS who, r.name AS room,
+    (SELECT mt.student_name FROM meetings mt WHERE mt.week_slot_id = s.id AND mt.status IN ('scheduled', 'completed') ORDER BY mt.id LIMIT 1) AS girl
+    FROM week_slots s LEFT JOIN mechanchos m ON m.id = s.mechaneches_id LEFT JOIN rooms r ON r.id = s.room_id
     WHERE s.week_id = ? AND s.day_of_week = ? AND s.start_time = ? AND s.room_id = ? AND s.is_removed = 0 AND s.id <> ?
-    ORDER BY s.id LIMIT 1`, weekId, f.day, f.time, f.room, exceptId || 0);
-  return other ? `${other.room} is already used at this time${other.who ? ` by ${other.who}` : ''}.` : null;
+    ORDER BY s.id`, weekId, f.day, f.time, f.room, exceptId || 0);
+  if (!others.length) return null;
+  const who = others.map(o => `${o.who || 'a slot'}${o.girl ? ` (${o.girl})` : ''}`).join(' and ');
+  return `${others[0].room} is already used at this time by ${who}.`;
+}
+
+/** USER rule: one Mechaneches can't have two slots at the same day + time in a week (names the slot in the way). */
+function mechTwice(weekId, f, exceptId) {
+  if (!f.mech) return;
+  const other = get(`SELECT r.name AS room FROM week_slots s LEFT JOIN rooms r ON r.id = s.room_id
+    WHERE s.week_id = ? AND s.day_of_week = ? AND s.start_time = ? AND s.mechaneches_id = ? AND s.is_removed = 0 AND s.id <> ?
+    ORDER BY s.id LIMIT 1`, weekId, f.day, f.time, f.mech, exceptId || 0);
+  if (other) throw bad(`This Mechaneches already has a slot at ${formatTime(f.time)} on ${DAYS[f.day]}${other.room ? ` (${other.room})` : ''}. Delete or change that one first.`);
 }
 const confirmFirst = warnings => new HttpError(409, 'Please confirm.', { needsConfirm: true, warnings });
 function weekRoomClash(weekId, f, exceptId, force) {
@@ -135,6 +147,7 @@ export default function register(r) {
     if (!body.lastMinute) requireDraft(week); // last-minute changes may add a slot to a finalized / published week
     const f = slotBody(body);
     transaction(() => {
+      mechTwice(week.id, f, 0);
       const roomWarning = !body.force && weekRoomWarning(week.id, f, 0);
       let templateSlotId = null;
       if (body.applyToTemplate && week.template_id) {
@@ -147,14 +160,11 @@ export default function register(r) {
       if (body.studentId) {
         if (!f.mech) throw bad('Please choose the Mechaneches.');
         try {
-          tracked(user, 'Booked', null, () => bookMeeting({ slotId, studentId: body.studentId, force: !!body.force, lastMinute: !!body.lastMinute }));
+          // the room was already asked about above (all slots in that room), so the booking doesn't ask again
+          tracked(user, 'Booked', null, () => bookMeeting({ slotId, studentId: body.studentId, force: !!body.force, lastMinute: !!body.lastMinute, skipRoomCheck: true }));
         } catch (e) {
           // the booking asks too (e.g. she already has a meeting this week): one question with all the warnings
-          // (the booking names the room itself when that other slot is booked - then say it once)
-          if (roomWarning && e.details?.needsConfirm) {
-            const ws = e.details.warnings;
-            throw confirmFirst(ws.some(w => w.includes(' is already used at ')) ? ws : [roomWarning, ...ws]);
-          }
+          if (roomWarning && e.details?.needsConfirm) throw confirmFirst([roomWarning, ...e.details.warnings]);
           throw e;
         }
       }
@@ -168,6 +178,8 @@ export default function register(r) {
     requireDraft({ status: slot.week_status });
     const f = slotBody(body);
     transaction(() => {
+      // only refuse when this edit MAKES the clash (an older double can still get e.g. a new room)
+      if (f.day !== slot.day_of_week || f.time !== slot.start_time || f.mech !== slot.mechaneches_id) mechTwice(slot.week_id, f, slot.id);
       weekRoomClash(slot.week_id, f, slot.id, body.force);
       let { template_slot_id: tsid, is_added: added } = slot;
       let changed = added ? 0 : 1;
@@ -194,9 +206,7 @@ export default function register(r) {
     const slot = requireWeekSlot(params.id);
     const time = requireTime(body.time);
     if (time === slot.start_time) return weekDetail(slot.week_id);
-    const clash = slot.mechaneches_id && get(`SELECT ws.id FROM week_slots ws WHERE ws.week_id = ? AND ws.day_of_week = ? AND ws.start_time = ?
-      AND ws.mechaneches_id = ? AND ws.is_removed = 0 AND ws.id <> ?`, slot.week_id, slot.day_of_week, time, slot.mechaneches_id, slot.id);
-    if (clash) throw bad('This Mechaneches already has a slot at that time on that day.');
+    mechTwice(slot.week_id, { day: slot.day_of_week, time, mech: slot.mechaneches_id }, slot.id);
     transaction(() => {
       weekRoomClash(slot.week_id, { day: slot.day_of_week, time, room: slot.room_id }, slot.id, body.force);
       const booked = get("SELECT id FROM meetings WHERE week_slot_id = ? AND status <> 'rs' AND status <> 'rsa'", slot.id);
@@ -255,9 +265,7 @@ export default function register(r) {
     const slot = requireWeekSlot(params.id);
     requireDraft({ status: slot.week_status });
     transaction(() => {
-      const twice = slot.mechaneches_id && get(`SELECT ws.id FROM week_slots ws WHERE ws.week_id = ? AND ws.day_of_week = ? AND ws.start_time = ?
-        AND ws.mechaneches_id = ? AND ws.is_removed = 0 AND ws.id <> ?`, slot.week_id, slot.day_of_week, slot.start_time, slot.mechaneches_id, slot.id);
-      if (twice) throw bad('This Mechaneches already has a slot at that time on that day.');
+      mechTwice(slot.week_id, { day: slot.day_of_week, time: slot.start_time, mech: slot.mechaneches_id }, slot.id);
       weekRoomClash(slot.week_id, { day: slot.day_of_week, time: slot.start_time, room: slot.room_id }, slot.id, body.force);
       run("UPDATE week_slots SET is_removed = 0, updated_at = datetime('now') WHERE id = ?", slot.id);
       attachMeetings(slot.week_id);

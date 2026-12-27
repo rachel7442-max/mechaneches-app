@@ -230,7 +230,7 @@ function requireStudent(id) {
 }
 
 /** Things the office should confirm before booking (section 5D). Returns a list of plain-English warnings. */
-function bookingWarnings(slot, student, { exceptMeetingId = 0, asRequest = false } = {}) {
+function bookingWarnings(slot, student, { exceptMeetingId = 0, asRequest = false, skipRoomCheck = false, honorRequests = false } = {}) {
   const warnings = [];
   const name = `${student.first_name} ${student.last_name}`;
   const other = all(`SELECT * FROM meetings WHERE week_id = ? AND student_id = ? AND id <> ? AND status IN ('scheduled', 'completed')`,
@@ -239,12 +239,12 @@ function bookingWarnings(slot, student, { exceptMeetingId = 0, asRequest = false
     warnings.push(`${name} is already booked this week: ${DAYS[dayOfWeek(o.meeting_date)]} ${formatTime(o.start_time)} with ${o.mechaneches_name}.`);
   }
   // (an open request for this girl with this Mechaneches = no question: that is what the office asked for)
-  if (slot.mechaneches_id && student.mechaneches_id !== slot.mechaneches_id && !asRequest && !hasOpenRequest(student.id, slot.mechaneches_id)) {
+  if (slot.mechaneches_id && student.mechaneches_id !== slot.mechaneches_id && !asRequest && !(honorRequests && hasOpenRequest(student.id, slot.mechaneches_id))) {
     warnings.push(student.mechaneches_id
       ? `${name}'s Mechaneches is ${student.mech_display}, not ${slot.mech_display}. It will be recorded as "Requested by ${slot.mech_display}".`
       : `${name} has no assigned Mechaneches. It will be recorded as "Requested by ${slot.mech_display}".`);
   }
-  if (slot.room_id) {
+  if (slot.room_id && !skipRoomCheck) { // skipRoomCheck: the caller already asked about the room (new slot + booking)
     const clash = get(`SELECT m.student_name, m.mechaneches_name FROM week_slots ws JOIN meetings m ON m.week_slot_id = ws.id
       WHERE ws.week_id = ? AND ws.day_of_week = ? AND ws.start_time = ? AND ws.room_id = ? AND ws.id <> ? AND m.id <> ?`,
     slot.week_id, slot.day_of_week, slot.start_time, slot.room_id, slot.id, exceptMeetingId);
@@ -265,12 +265,12 @@ function slotFields(slot) {
   };
 }
 
-export function bookMeeting({ slotId, studentId, force, lastMinute = false }) {
+export function bookMeeting({ slotId, studentId, force, lastMinute = false, skipRoomCheck = false }) {
   const slot = requireSlot(slotId);
   if (slot.week_status !== 'draft' && !lastMinute) requireDraft({ status: slot.week_status });
   if (get('SELECT 1 FROM meetings WHERE week_slot_id = ?', slot.id)) throw bad('This slot is already booked. Choose an open slot.');
   const student = requireStudent(studentId);
-  confirmOrThrow(bookingWarnings(slot, student), force);
+  confirmOrThrow(bookingWarnings(slot, student, { skipRoomCheck, honorRequests: true }), force); // moves / swaps still ask
   const f = slotFields(slot);
   const id = run(`INSERT INTO meetings (week_id, week_slot_id, student_id, student_name, class_name, assigned_mechaneches_id,
     mechaneches_id, mechaneches_name, is_request, room_id, room_name, meeting_date, start_time, period)

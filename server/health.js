@@ -4,6 +4,7 @@ import path from 'node:path';
 import { get, backend } from './db.js';
 import { isHearingOthers } from './cache.js';
 import { listBackups } from './backup.js';
+import { checkData, lastDataCheck } from './datacheck.js';
 import { DATA_DIR, LOG_DIR } from './paths.js';
 
 const PROBLEM = /\b(ERROR|CRASH|FAILED|STOPPED|Server error|Database not ready|not connected)\b/;
@@ -42,12 +43,14 @@ export function systemHealth() {
   const newest = listBackups()[0] || null;
   let freeBytes = null;
   try { const s = fs.statfsSync(DATA_DIR); freeBytes = s.bavail * s.bsize; } catch { /* not available */ }
+  if (dbOk) try { checkData(); } catch { /* shown as not run */ } // "Check again" runs the data check now
   const problems = recentProblems();
   return {
     backend, dbOk, dbMs,
     live: backend === 'supabase' ? isHearingOthers() : null,
     lastBackup: newest ? { file: newest.file, createdAt: newest.createdAt, reason: newest.reason } : null,
     problems: { count: problems.length, recent: problems.slice(0, 8), days: DAYS },
+    dataCheck: lastDataCheck(),
     freeBytes,
     uptimeSeconds: Math.round(process.uptime()),
   };

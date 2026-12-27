@@ -48,7 +48,9 @@ export default function register(r) {
     const q = get('SELECT * FROM requests WHERE id = ?', Number(params.id));
     if (!q) throw notFound('This request no longer exists.');
     if (body.studentId === undefined) { // quick "done" / "open again"
-      run('UPDATE requests SET done_at = ? WHERE id = ?', body.done ? new Date().toISOString() : null, q.id);
+      if (body.done) run('UPDATE requests SET done_at = ? WHERE id = ?', new Date().toISOString(), q.id);
+      // open again: also counts from today, so a meeting that already happened doesn't close it right away
+      else run('UPDATE requests SET done_at = NULL, request_date = ? WHERE id = ?', today(), q.id);
     } else {
       const f = fields(body);
       run(`UPDATE requests SET student_id = ?, mechaneches_id = ?, by_girl = ?, by_mechaneches = ?, important = ?, comment = ? WHERE id = ?`,

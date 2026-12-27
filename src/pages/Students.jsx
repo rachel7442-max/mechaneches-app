@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import { RemindersBox } from '../components/Notes.jsx';
 import { PhotoBox } from '../components/Photos.jsx';
@@ -19,6 +19,19 @@ export default function Students() {
   const [cls, setCls] = useState('');
   const [mech, setMech] = useState(hashParam('mech') || '');
   const [editing, setEditing] = useState(null); // student object, or {} for new
+  // #/students?edit=ID (from Setup -> Backups -> Data check) opens that girl
+  const [editId, setEditId] = useState(() => Number(hashParam('edit')) || null);
+  useEffect(() => {
+    const on = () => { const id = Number(hashParam('edit')); if (id) setEditId(id); };
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  useEffect(() => {
+    if (!editId || !data) return;
+    const s = data.students.find(x => x.id === editId);
+    if (s) setEditing(s);
+    setEditId(null);
+  }, [editId, data]);
   const [sortBy, setSortBy] = useState('name');
   const [classesOpen, setClassesOpen] = useState(false);
 

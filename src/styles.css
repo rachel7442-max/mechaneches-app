@@ -193,6 +193,16 @@ td.actions-cell { text-align: right; white-space: nowrap; }
 .error-box { background: var(--danger-soft); color: #8e2219; border-color: #f3c7c2; }
 .ok-box { background: var(--success-soft); color: #0e5c39; border-color: #bde3cc; }
 .warn-box { background: var(--warn-soft); color: #6e4600; border-color: #f2dc9f; }
+/* Data check (USER, Dec 2026): orange so it is noticed; the Dashboard line leads to Setup -> Backups -> Data check */
+.data-alert { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: #ff8a1f; color: #fff; font-weight: 400;
+  border-radius: 10px; padding: 12px 16px; margin-bottom: 14px; text-decoration: none; box-shadow: var(--shadow); }
+.data-alert:hover { background: #f07800; color: #fff; }
+.data-alert-fix { margin-left: auto; background: rgba(255, 255, 255, .22); border-radius: 6px; padding: 3px 10px; }
+.data-problem { border: 1px solid #ffc58f; border-left: 5px solid #ff8a1f; background: #fff7ef; border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; }
+.data-problem-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #8a3d00; }
+.data-items { list-style: none; margin: 8px 0 0; padding: 0; }
+.data-items li { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-top: 1px solid #ffe2c7; }
+.data-items li > span { flex: 1; min-width: 0; }
 .warn-box .icon, .error-box .icon { margin: -3px 6px 0 0; }
 .sensitive { background: #fffaf0; border: 1px dashed #e2c27a; border-radius: 10px; padding: 12px 14px; }
 

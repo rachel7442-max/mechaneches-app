@@ -54,6 +54,14 @@ src/pages/Week.jsx       week page shell (tabs, header, modals); steps in src/pa
                          ScheduleTab + StatusForm for the Dashboard.
 server/health.js         Settings -> Backups "System health": database + ms, live updates (Supabase), last backup, problems
                          in server.log (last 7 days), free disk space. GET /api/health. Log lines start [YYYY-MM-DD HH:MM:SS].
+server/datacheck.js      AUTOMATIC DATA CHECK (USER, Dec 2026; the app goes to a CLIENT, who must fix problems alone): 13 checks
+                         (nameless girl, girl twice, meetings pointing to a gone week/slot/girl, slot booked twice, completed in
+                         the future…) counted in ONE read-only question at start, hourly and on "Check again"; each startup/daily
+                         backup is opened and its counts compared. Dashboard: ORANGE line (.data-alert) "Fix it" ->
+                         #/settings/backups. Setup -> Backups -> "Data check" card (GET /api/data-check) lists the records with
+                         "Open" (girl: #/students?edit=ID, meeting: its week) and a fix button for safe fixes (POST
+                         /api/data-check/fix {key, ids}: backup 'fix' first, only rows STILL broken). The one exception to "girls
+                         are never deleted one by one": "Delete this copy" for a girl listed twice, only the copy with 0 meetings.
 server/changelog.js      who changed what: tracked(user, action, meetingId, fn) snapshots the meeting before/after and writes
                          change_log (SQLite 010 / PG 009). Week page -> "Changes" link (GET /api/weeks/:id/changes). Deleting a week deletes its entries.
 server/titles.js         fillMissingTitles() at start + after a restore (older backups have no Mechaneches titles).
@@ -261,7 +269,9 @@ Mechaneches on meeting rows).
   No Print button on step 3 either (printing = step 4).
   Week slots (add/edit in Availability, last-minute add): same week + day + time + room as another slot = 409 confirm
   ("Room 2 is already used at this time by …", `weekRoomClash`), like template slots. Also asked on "Change the time" and on
-  restoring a removed slot (restore also REFUSES if that Mechaneches has another slot at that day+time). Last-minute add with a girl: room + booking warnings come in ONE 409 (one "Save anyway?").
+  restoring a removed slot. ONE Mechaneches can never have two slots at the same day+time in a week (`mechTwice`: add, edit
+  when day/time/Mechaneches change, change the time, restore; message names the slot in the way). The room warning lists EVERY
+  slot in that room (+ the booked girl); the booking then skips its own room question (skipRoomCheck). Last-minute add with a girl: room + booking warnings come in ONE 409 (one "Save anyway?").
   Trash: hidden on booked slots; on a slot ADDED this week it deletes for good, so it asks first.
 - Notice board printout (.board-paper): bigger text (.84rem), more row space, stronger lines, 6mm paper padding; time never
   wraps, girl's and Mechaneches's names may wrap (USER, Dec 2026). Checked: fits one A4 landscape page.
@@ -315,7 +325,8 @@ Mechaneches on meeting rows).
 - Booking screen: open requests put the girl on that Mechaneches's list (even if not her own) at the TOP (important first),
   badge "Requested by girl / Mechaneches / girl & Mechaneches" instead of the priority, red "Important", and a "Note"
   link (if a comment) -> #/notes?request=ID (opens that request). Booking her there asks no "not her Mechaneches" question
-  (hasOpenRequest in bookingWarnings); the meeting is still is_request, so it shows on that Mechaneches's pages.
+  (hasOpenRequest, only for a direct booking - moves/swaps still ask); the meeting is still is_request. "Open again" on a
+  done request sets request_date = today (so a past meeting doesn't close it again).
 - New school year deletes all requests (like notes). Deleting a girl / Mechaneches deletes her requests (ON DELETE CASCADE).
 - Marking window says "Reschedule" (was "RS – Reschedule", USER).
 

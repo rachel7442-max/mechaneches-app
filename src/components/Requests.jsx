@@ -27,6 +27,7 @@ function TypePick({ items, value, onChange, placeholder, autoFocus }) {
     <div className="typepick" ref={box}>
       <input value={q ?? (chosen?.label || '')} placeholder={placeholder} autoFocus={autoFocus}
         onFocus={e => { setOpen(true); e.target.select(); }}
+        onBlur={() => { setOpen(false); setQ(null); }} // leaving the box (Tab) shows the chosen one again
         onChange={e => { setQ(e.target.value); setOpen(true); }}
         onKeyDown={e => { if (e.key === 'Enter' && open && list[0]) { e.preventDefault(); pick(list[0]); } if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); } }} />
       {open && (

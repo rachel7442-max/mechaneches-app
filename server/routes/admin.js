@@ -1,6 +1,8 @@
 // Import / export, backups, dashboard.
 import crypto from 'node:crypto';
 import os from 'node:os';
+import path from 'node:path';
+import { BACKUP_DIR } from '../paths.js';
 import { get, backend, caEndDate } from '../db.js';
 import { markYearEndDownloaded, listYears } from '../years.js';
 import { keepFile } from '../files.js';
@@ -9,6 +11,7 @@ import { parseWorkbook, buildPlan, applyPlan, publicPlan } from '../excel/import
 import { buildExport } from '../excel/exporter.js';
 import { makeBackup, listBackups } from '../backup.js';
 import { systemHealth } from '../health.js';
+import { dataWarning, dataCheckDetails, fixData, checkData, verifyBackup } from '../datacheck.js';
 import { sundayOf, addDays, today } from '../dates.js';
 import { weekSummariesFrom } from '../scheduling.js';
 
@@ -54,7 +57,7 @@ function certEnding() {
 }
 
 export default function register(r) {
-  r.get('/api/dashboard', () => ({
+  r.get('/api/dashboard', () => { try { checkData(); } catch { /* shown as "could not run" */ } return {
     // all the counts in one question to the database
     ...get(`SELECT
       (SELECT COUNT(*) FROM students WHERE active = 1) AS "activeStudents",
@@ -67,8 +70,9 @@ export default function register(r) {
     lastBackup: listBackups()[0] || null,
     keepAwakeLate: keepAwakeLate(),
     certEnding: certEnding(),
+    dataWarning: dataWarning(),
     ...weekInfo(),
-  }));
+  }; });
 
   // Step 1: upload the file -> preview of what would change. Nothing is saved yet.
   r.post('/api/import/preview', async ({ req, query }) => {
@@ -126,6 +130,20 @@ export default function register(r) {
   });
 
   r.get('/api/health', () => systemHealth());
+  // Data check (Setup -> Backups): the records behind each problem, and the safe fixes (a backup is made first)
+  r.get('/api/data-check', () => dataCheckDetails());
+  r.post('/api/data-check/fix', ({ body }) => {
+    const ids = Array.isArray(body.ids) ? body.ids : [];
+    if (!ids.length) throw bad('Nothing was chosen.');
+    const backup = makeBackup('fix');
+    let fixed;
+    try { fixed = fixData(String(body.key || ''), ids); } catch (e) { throw bad(e.message); }
+    return { fixed, backup, ...dataCheckDetails() };
+  });
   r.get('/api/backups', () => ({ backups: listBackups(), backend }));
-  r.post('/api/backups', () => ({ file: makeBackup('manual'), backups: listBackups(), backend }));
+  r.post('/api/backups', () => {
+    const file = makeBackup('manual');
+    verifyBackup(path.join(BACKUP_DIR, file)); // "Back up now" also clears an old backup warning
+    return { file, backups: listBackups(), backend };
+  });
 }

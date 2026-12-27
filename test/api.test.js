@@ -209,11 +209,17 @@ test('last-minute changes: move, take off, replace, change the Mechaneches, chan
   assert.equal(ada.time, '09:30');
 
   // last-minute add of a girl already booked this week in a used room: ONE question with both warnings, nothing saved
+  // (Testone already has Wed 1:10 -> a second slot for her at that time is refused outright)
+  const twice = await api.post(`/api/weeks/${ids.wFuture}/slots`, { day: 3, period: '5', time: '1:10', mechanechesId: ids.mA, roomId: ids.r2, lastMinute: true });
+  assert.equal(twice.status, 400);
+  assert.match(twice.body.error, /already has a slot at 1:10 PM on Wednesday \(Test Room 1\)/);
+  ok(await api.post(`/api/weeks/${ids.wFuture}/slots`, { day: 3, period: '5', time: '1:40', mechanechesId: ids.mA, roomId: ids.r1, lastMinute: true }), 'slot');
   const before = ok(await api.get(`/api/weeks/${ids.wFuture}`), 'week').slots.length;
-  const both = await api.post(`/api/weeks/${ids.wFuture}/slots`, { day: 3, period: '5', time: '1:10', mechanechesId: ids.mA, roomId: ids.r1, lastMinute: true, studentId: ids.s1 });
+  const both = await api.post(`/api/weeks/${ids.wFuture}/slots`, { day: 3, period: '5', time: '1:40', mechanechesId: ids.mB, roomId: ids.r1, lastMinute: true, studentId: ids.s1 });
   assert.equal(both.status, 409);
-  assert.equal(both.body.warnings.length, 2, both.body.warnings.join(' | '));
-  assert.match(both.body.warnings[0], /Test Room 1 is already used/);
+  assert.match(both.body.warnings[0], /^Test Room 1 is already used at this time by Mrs\. Testone\.$/);
+  assert.equal(both.body.warnings.filter(w => /Room/.test(w)).length, 1, 'the room is mentioned once');
+  assert.ok(both.body.warnings.some(w => /already booked this week/.test(w)), both.body.warnings.join(' | '));
   assert.equal(ok(await api.get(`/api/weeks/${ids.wFuture}`), 'week').slots.length, before, 'nothing saved');
 
   ok(await api.post(`/api/meetings/${ada.id}/bump`, { rsReason: 'mechaneches_absent' }), 'take off');
@@ -274,6 +280,10 @@ test('requests: a girl for another Mechaneches, on her list until the meeting ha
   ok(await api.post(`/api/meetings/${m.id}/status`, { status: 'completed', actualDate: m.date }), 'completed');
   assert.equal(ok(await api.get('/api/requests?status=open'), 'open').requests.filter(x => x.id === q.id).length, 0, 'met: off the list');
   assert.equal(ok(await api.get('/api/requests?status=done'), 'done').requests.filter(x => x.id === q.id).length, 1);
+  // "open again" works also when it closed because the meeting happened (counts from today again)
+  const again = ok(await api.put(`/api/requests/${q.id}`, { done: false }), 'open again').request;
+  assert.deepEqual([again.done, again.date], [0, TODAY]);
+  ok(await api.put(`/api/requests/${q.id}`, { done: true }), 'done again');
   // her Mechaneches window lists girls she met who are not hers
   const others = ok(await api.get(`/api/mechanchos/${ids.mA}`), 'mech').others;
   assert.deepEqual(others.find(o => o.id === ids.s4)?.dates, [m.date]);
@@ -357,6 +367,31 @@ test('system health', async () => {
   assert.match(h.problems.recent[0].text, /^Daily backup FAILED: test problem/);
   const text = fs.readFileSync(logFile, 'utf8').split('\n').filter(l => !l.includes('FAILED')).join('\n');
   fs.writeFileSync(logFile, text); // keep the last test ("no server errors") about real errors
+
+  // the automatic data check: all correct, the startup backup was opened and is complete; a broken girl is noticed
+  assert.deepEqual(h.dataCheck.problems, []);
+  assert.equal(h.dataCheck.backup?.ok, true, JSON.stringify(h.dataCheck));
+  const db = new DatabaseSync(path.join(srv.dataDir, 'mechaneches.db'));
+  db.prepare("UPDATE students SET last_name = ' ' WHERE id = ?").run(ids.s4);
+  h = ok(await api.get('/api/health'), 'health');
+  assert.deepEqual(h.dataCheck.problems, [{ key: 'noname', what: 'girl without a first or last name', count: 1 }]);
+  assert.match(ok(await api.get('/api/dashboard'), 'dash').dataWarning, /1 girl without a first or last name/);
+  const det = ok(await api.get('/api/data-check'), 'details').problems[0];
+  assert.deepEqual([det.key, det.fix, det.items[0].id, det.items[0].link], ['noname', null, ids.s4, `#/students?edit=${ids.s4}`]);
+  db.prepare("UPDATE students SET last_name = 'Delta' WHERE id = ?").run(ids.s4);
+  // the same girl twice: "Delete this copy" removes only the copy WITHOUT meetings, never both
+  const copy = Number(db.prepare("INSERT INTO students (first_name, last_name, class_name, mechaneches_id) VALUES ('Dora', 'Delta', '9B', ?)").run(ids.mB).lastInsertRowid);
+  const dbl = ok(await api.get('/api/data-check'), 'details').problems.find(p => p.key === 'double');
+  assert.deepEqual(dbl.items.map(i => i.id).sort((a, b) => a - b), [ids.s4, copy]);
+  const fixed = ok(await api.post('/api/data-check/fix', { key: 'double', ids: [ids.s4, copy] }), 'fix');
+  assert.equal(fixed.fixed, 1);
+  assert.deepEqual(fixed.problems, []);
+  assert.ok(db.prepare('SELECT id FROM students WHERE id = ?').get(ids.s4), 'the one with meetings stays');
+  assert.equal(db.prepare('SELECT id FROM students WHERE id = ?').get(copy), undefined);
+  assert.ok(fs.readdirSync(path.join(srv.dataDir, 'backups')).some(f => f.includes('-fix')), 'backup before a fix');
+  assert.equal((await api.post('/api/data-check/fix', { key: 'noname', ids: [ids.s1] })).status, 400, 'no automatic fix for a missing name');
+  db.close();
+  assert.deepEqual(ok(await api.get('/api/health'), 'health').dataCheck.problems, []);
 });
 
 test('new school year: download first, then old weeks and missing girls are removed', async () => {

@@ -39,7 +39,7 @@ export default function Settings({ user, sub }) {
         {tab === 'staff' && <><Users me={user} /><MyPassword /></>}
         {tab === 'excel' && <ExportPage />}
         {tab === 'year' && <><NewYearCard /><PastYearsCard /></>}
-        {tab === 'backups' && <><Health /><Backups /></>}
+        {tab === 'backups' && <><Health /><DataCheck /><Backups /></>}
       </div>
     </>
   );
@@ -199,6 +199,52 @@ const ago = iso => {
   return h < 1 ? 'less than an hour ago' : h < 48 ? `${Math.round(h)} hours ago` : `${Math.round(h / 24)} days ago`;
 };
 
+/** Data check (USER, Dec 2026): every problem the automatic check found, the exact records, and how to fix each one -
+ * a button for the safe fixes (a backup is made first), or a link to the screen where it can be corrected. */
+function DataCheck() {
+  const { data, error, reload, setData } = useLoad('/api/data-check');
+  const [busy, setBusy] = useState(false);
+  const fix = async (p, ids) => {
+    const many = ids.length > 1 ? ` (${ids.length})` : '';
+    if (!window.confirm(`${p.fix.label}${many}? A backup is made first.`)) return;
+    setBusy(true);
+    try { const r = await api.post('/api/data-check/fix', { key: p.key, ids }); setData(r); toast(`Fixed ${r.fixed}`); }
+    catch (e) { alert(e.message); } finally { setBusy(false); }
+  };
+  if (error) return <div className="card"><h2>Data check</h2><ErrorBox error={error} /></div>;
+  if (!data) return <div className="card"><h2>Data check</h2><Loading /></div>;
+  const backupBad = data.backup && !data.backup.ok;
+  return (
+    <div className="card" id="data-check">
+      <div className="page-head" style={{ marginBottom: 10 }}>
+        <h2>Data check</h2>
+        <button onClick={reload} disabled={busy}>Check again</button>
+      </div>
+      {!data.problems.length && !backupBad && <div className="ok-box">All correct · {formatDateTime(data.at)}</div>}
+      {backupBad && <div className="data-problem"><div className="data-problem-head">The last backup is not complete: {data.backup.note}</div>
+        <div className="muted small-text">Click "Back up now" below. If this shows again, the computer may be short of space.</div></div>}
+      {data.problems.map(p => (
+        <div key={p.key} className="data-problem">
+          <div className="data-problem-head">
+            <span>{p.count} {p.what}</span>
+            {p.fix && p.items.filter(i => i.canFix).length > 1 && <button className="small" disabled={busy} onClick={() => fix(p, p.items.filter(i => i.canFix).map(i => i.id))}>{p.fix.label} – all</button>}
+          </div>
+          {p.how && <div className="muted small-text">{p.how}</div>}
+          <ul className="data-items">
+            {p.items.map(i => (
+              <li key={i.id}>
+                <span>{i.label}</span>
+                {i.link && <a href={i.link}>Open</a>}
+                {i.canFix && <button className={`small${p.fix.danger ? ' danger-outline' : ''}`} disabled={busy} onClick={() => fix(p, [i.id])}>{p.fix.label}</button>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Is everything working? Database, live updates, backups, problems in the log, disk space. */
 function Health() {
   const { data, error, reload } = useLoad('/api/health');
@@ -211,6 +257,10 @@ function Health() {
     ['Database', data.dbOk ? `${data.backend === 'supabase' ? 'Online (Supabase)' : 'This computer'}, ${data.dbMs} ms` : 'Not reachable', data.dbOk],
     data.live !== null && ['Live updates', data.live ? 'Connected' : 'Not connected', data.live],
     ['Last backup', data.lastBackup ? `${formatDateTime(data.lastBackup.createdAt)} (${ago(data.lastBackup.createdAt)})` : 'None', backupHours !== null && backupHours < 48],
+    ['Data check', data.dataCheck?.error ? 'Could not run' : !data.dataCheck?.at ? 'Not run yet'
+      : [data.dataCheck.problems.length ? data.dataCheck.problems.map(p => `${p.count} ${p.what}`).join(', ') : `All correct (${formatDateTime(data.dataCheck.at)})`,
+        data.dataCheck.backup && (data.dataCheck.backup.ok ? 'last backup checked: complete' : `backup: ${data.dataCheck.backup.note}`)].filter(Boolean).join(' · '),
+      !!data.dataCheck?.at && !data.dataCheck.error && !data.dataCheck.problems.length && data.dataCheck.backup?.ok !== false],
     ['Problems', data.problems.count ? `${data.problems.count} in the last ${data.problems.days} days` : `None in the last ${data.problems.days} days`, !data.problems.count],
     gb !== null && ['Free space', gb >= 10 ? `${Math.round(gb)} GB` : `${gb.toFixed(1)} GB`, gb >= 2],
   ].filter(Boolean);
