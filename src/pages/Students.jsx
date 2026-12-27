@@ -19,7 +19,7 @@ export default function Students() {
   const [cls, setCls] = useState('');
   const [mech, setMech] = useState(hashParam('mech') || '');
   const [editing, setEditing] = useState(null); // student object, or {} for new
-  // #/students?edit=ID (from Setup -> Backups -> Data check) opens that girl
+  // #/students?edit=ID (from Data -> Backups -> Data check) opens that girl
   const [editId, setEditId] = useState(() => Number(hashParam('edit')) || null);
   useEffect(() => {
     const on = () => { const id = Number(hashParam('edit')); if (id) setEditId(id); };
@@ -33,7 +33,6 @@ export default function Students() {
     setEditId(null);
   }, [editId, data]);
   const [sortBy, setSortBy] = useState('name');
-  const [classesOpen, setClassesOpen] = useState(false);
 
   const students = data?.students || [];
   const mechanchos = mechData?.mechanchos || [];
@@ -61,7 +60,6 @@ export default function Students() {
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <button className="primary" onClick={() => setEditing({})}><Icon name="plus" size={18} /> Add a student</button>
-          <button onClick={() => setClassesOpen(true)}>New semester</button>
           <a className="btn" href="/api/export/meetings" download><Icon name="download" size={18} /> Meeting tracker (Excel)</a>
         </div>
       </div>
@@ -125,8 +123,6 @@ export default function Students() {
         <StudentForm student={editing} mechanchos={mechanchos} classes={classes}
           onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />
       )}
-      {classesOpen && <SemesterForm students={students} classes={classes} mechanchos={mechanchos}
-        onClose={() => setClassesOpen(false)} onSaved={() => { setClassesOpen(false); reload(); }} />}
     </div>
   );
 }
@@ -142,7 +138,20 @@ function NameList({ items, text }) {
 
 /** New semester: upload an Excel with Name + new Class and/or Mechaneches (the school mixes classes), check, fix single
  *  girls, Save. Only her record changes; past meetings keep the class and Mechaneches they had. */
-function SemesterForm({ students, classes, mechanchos, onClose, onSaved }) {
+/** Setup -> New semester (USER, Dec 2026: moved here from the Meeting Tracker). */
+export function SemesterTab() {
+  const { data, error, reload } = useLoad('/api/students');
+  const { data: mechData } = useLoad('/api/mechanchos');
+  const [round, setRound] = useState(0); // a new, empty form after each save
+  if (error) return <ErrorBox error={error} />;
+  if (!data || !mechData) return <Loading />;
+  const students = data.students;
+  const classes = [...new Set(students.map(s => s.className).filter(Boolean))].sort();
+  return <SemesterForm key={round} inline students={students} classes={classes} mechanchos={mechData.mechanchos}
+    onClose={() => setRound(r => r + 1)} onSaved={() => { setRound(r => r + 1); reload(); }} />;
+}
+
+function SemesterForm({ students, classes, mechanchos, onClose, onSaved, inline = false }) {
   const [doClass, setDoClass] = useState(true);
   const [doMech, setDoMech] = useState(true);
   const [edits, setEdits] = useState({});       // girl id -> new class
@@ -186,10 +195,10 @@ function SemesterForm({ students, classes, mechanchos, onClose, onSaved }) {
   };
 
   return (
-    <Modal wide="xl" title="New semester" onClose={onClose}
+    <Frame inline={inline} onClose={onClose}
       footer={<div className="right">
         <span className="muted">{changes.length} girls change</span>
-        <button onClick={onClose}>Cancel</button>
+        <button onClick={onClose} disabled={busy || (inline && !changes.length && !file)}>{inline ? 'Start over' : 'Cancel'}</button>
         <button className="primary" disabled={busy || !changes.length} onClick={submit}>{busy ? 'Saving…' : 'Save'}</button>
       </div>}>
       <ErrorBox error={error} />
@@ -241,7 +250,7 @@ function SemesterForm({ students, classes, mechanchos, onClose, onSaved }) {
           </div>
         </div>
       </div>
-    </Modal>
+    </Frame>
   );
 }
 
@@ -262,9 +271,15 @@ function trackerGrid(tracker) {
   return { starts, blocks, cols: blocks.reduce((a, n) => a + n, 0), split };
 }
 
+/** The New semester form as a window (old) or as a card on its own page (Setup -> New semester). */
+function Frame({ inline, onClose, footer, children }) {
+  if (!inline) return <Modal wide="xl" title="New semester" onClose={onClose} footer={footer}>{children}</Modal>;
+  return <div className="card"><h2>New semester</h2>{children}<div className="card-foot">{footer}</div></div>;
+}
+
 /** One date in the tracker row: green = happened, yellow = happened with another Mechaneches (her initials after the date),
  * red RS, grey ? = not marked, blue outline = booked (still to come). */
-function TrackerDate({ m, today }) {
+export function TrackerDate({ m, today }) {
   const d = m.other ? <>{shortDate(m.date)} <span className="td-who">{m.other}</span></> : shortDate(m.date);
   if (m.status === 'completed') return <span className={`td ${m.other ? 'td-other' : 'td-done'}`} title={m.other ? `With ${m.otherName}` : undefined}>{d}</span>;
   if (m.status === 'rs' || m.status === 'rsa') {

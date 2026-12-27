@@ -130,7 +130,7 @@ export default function register(r) {
   });
 
   r.get('/api/health', () => systemHealth());
-  // Data check (Setup -> Backups): the records behind each problem, and the safe fixes (a backup is made first)
+  // Data check (Data -> Backups): the records behind each problem, and the safe fixes (a backup is made first)
   r.get('/api/data-check', () => dataCheckDetails());
   r.post('/api/data-check/fix', ({ body }) => {
     const ids = Array.isArray(body.ids) ? body.ids : [];

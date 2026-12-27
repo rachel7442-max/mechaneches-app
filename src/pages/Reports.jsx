@@ -3,6 +3,7 @@ import { todayIso, api, addDays, dayOf, shortDate, formatTime, STATUS, RS_REASON
 const DAYS_SHORT = DAYS.map(d => d.slice(0, 3));
 import { useLoad, ErrorBox, Loading, toast } from '../components/ui.jsx';
 import Icon from '../components/Icon.jsx';
+import { TrackerDate } from './Students.jsx';
 
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -50,6 +51,7 @@ export default function Reports() {
       <div className="tabs no-print">
         <button className={kind === 'payroll' ? 'active' : ''} onClick={() => setKind('payroll')}>Payroll</button>
         <button className={kind === 'meetings' ? 'active' : ''} onClick={() => setKind('meetings')}>Attendance</button>
+        <button className={kind === 'admin' ? 'active' : ''} onClick={() => { setKind('admin'); if (kind !== 'admin') setPreset('year'); }}>Administration</button>
       </div>
 
       <div className="toolbar no-print">
@@ -78,10 +80,70 @@ export default function Reports() {
         </>}
       </div>
 
-      <div className="report-title">{kind === 'payroll' ? 'Payroll' : 'Attendance'} · {shortDate(from)} – {shortDate(to)}, {to.slice(0, 4)}</div>
-      {kind === 'payroll' ? <Payroll url={url} /> : <Meetings url={url} />}
+      <div className="report-title">{TITLES[kind]} · {shortDate(from)} – {shortDate(to)}, {to.slice(0, 4)}</div>
+      {kind === 'payroll' ? <Payroll url={url} /> : kind === 'admin' ? <Admin url={url} /> : <Meetings url={url} />}
     </>
   );
+}
+
+const TITLES = { payroll: 'Payroll', meetings: 'Attendance', admin: 'Administration' };
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** Administration: per Mechaneches, her girls with all their meetings, then other girls she met, counts under each table. */
+function Admin({ url }) {
+  const { data, error } = useLoad(url);
+  if (error) return <ErrorBox error={error} />;
+  if (!data) return <Loading />;
+  if (!data.people.length) return <div className="card empty">No Mechanchos.</div>;
+  return data.people.map(p => {
+    const s = p.ownSummary, o = p.otherSummary;
+    const rsText = c => c.rs ? `${plural(c.rs, 'reschedule')}${[c.girlAbsent && `${c.girlAbsent} girl absent`, c.mechAbsent && `${c.mechAbsent} Mechaneches absent`, c.otherRs && `${c.otherRs} other`].filter(Boolean).map(x => ` · ${x}`).join('')}` : 'No reschedules';
+    return (
+      <div className="card tight payroll-card admin-card" key={p.id}>
+        <div className="payroll-head">
+          <span className="payroll-name">{p.name}</span>
+          <span>{plural(p.total.completed, 'meeting')} held{p.total.booked ? ` · ${p.total.booked} booked` : ''}</span>
+        </div>
+        <table className="admin-table">
+          <thead><tr><th>Her girls</th><th>Class</th><th>Held</th><th>Meetings</th></tr></thead>
+          <tbody>{p.girls.map(g => (
+            <tr key={g.id}><td className="nowrap">{g.name}</td><td>{g.className}</td><td>{g.completed}</td>
+              <td><div className="tr-dates">{g.meetings.map(m => <TrackerDate key={m.id} m={m} today={data.today} />)}</div></td></tr>
+          ))}</tbody>
+        </table>
+        {!p.girls.length && <div className="empty">No girls.</div>}
+        <div className="admin-sum">
+          <span>{plural(s.girls, 'girl')}</span>
+          <span>{plural(s.completed, 'meeting')} held</span>
+          <span>Average {s.average} per girl</span>
+          {s.withOthers > 0 && <span>{s.withOthers} with another Mechaneches</span>}
+          <span>{rsText(s)}</span>
+          {s.unmarked > 0 && <span>{s.unmarked} not marked</span>}
+          {s.booked > 0 && <span>{s.booked} booked</span>}
+          <span>{s.neverMet ? `${s.neverMet} never met` : 'Every girl met'}</span>
+        </div>
+        {p.others.length > 0 && <>
+          <table className="admin-table">
+            <thead><tr><th>Other girls</th><th>Class</th><th>Requested</th><th>Meetings</th></tr></thead>
+            <tbody>{p.others.map(g => (
+              <tr key={g.id ?? g.name}><td className="nowrap">{g.name}</td><td>{g.className}</td>
+                <td className="nowrap">{g.requestedBy ? `By ${g.requestedBy}` : <span className="muted">–</span>}</td>
+                <td><div className="tr-dates">{g.meetings.map(m => <TrackerDate key={m.id} m={m} today={data.today} />)}</div></td></tr>
+            ))}</tbody>
+          </table>
+          <div className="admin-sum">
+            <span>{plural(o.girls, 'girl')}</span>
+            <span>{plural(o.completed, 'meeting')} held</span>
+            {o.requested > 0 && <span>{o.requested} requested</span>}
+            <span>{rsText(o)}</span>
+            {o.unmarked > 0 && <span>{o.unmarked} not marked</span>}
+            {o.booked > 0 && <span>{o.booked} booked</span>}
+          </div>
+        </>}
+      </div>
+    );
+  });
 }
 
 const dur = n => (n < 60 ? `${n} min` : `${Math.floor(n / 60)} h${n % 60 ? ` ${n % 60} min` : ''}`);

@@ -1,7 +1,7 @@
 // Automatic data check (USER, Dec 2026: "I want to know that nothing like that will happen" + "the client must be able to
 // fix it on their own, without sending a screenshot"):
 // - at start, every hour and on "Check again": ONE read-only question that counts broken or missing data.
-// - Setup -> Backups -> "Data check" lists the exact records of each problem with a fix button (only for safe fixes) and/or a
+// - Data -> Backups -> "Data check" lists the exact records of each problem with a fix button (only for safe fixes) and/or a
 //   link to the screen where it can be corrected. A fix only touches a record that is STILL broken, and a backup is made first.
 // - after every scheduled backup the file is opened and its girls / meetings / weeks are compared with the data.
 import { all, get, run, transaction, openSqlite } from './db.js';

@@ -2,85 +2,45 @@ import React, { useState } from 'react';
 import { api, formatDateTime, matches } from '../api.js';
 import { useLoad, Modal, ErrorBox, ActiveBadge, Loading, useForm, useSaver, toast } from '../components/ui.jsx';
 import { NewYearCard, PastYearsCard } from './SchoolYear.jsx';
-import { RoomsCard } from './Rooms.jsx';
-import { StudentForm } from './Students.jsx';
-import Mechanchos from './Mechanchos.jsx';
+import { SemesterTab } from './Students.jsx';
 import Templates from './Templates.jsx';
 import ExportPage from './Export.jsx';
 
-// Settings = all the setup: students, Mechanchos, rooms, template, office staff, Excel, school year, backups.
+// USER (Dec 2026): Setup = School year, Weekly Template, Excel, New semester. Mechanchos, rooms, office staff and backups
+// are on the Data page (pages/DataPage.jsx, which uses the cards exported below). The Students tab was removed (girls are
+// added / edited on the Meeting Tracker).
 const TABS = [
-  { key: 'students', label: 'Students' },
-  { key: 'mechanchos', label: 'Mechanchos' },
-  { key: 'rooms', label: 'Rooms' },
-  { key: 'template', label: 'Weekly Template' },
-  { key: 'staff', label: 'Office staff' },
-  { key: 'excel', label: 'Excel' },
   { key: 'year', label: 'School year' },
-  { key: 'backups', label: 'Backups' },
+  { key: 'template', label: 'Weekly Template' },
+  { key: 'excel', label: 'Excel' },
+  { key: 'semester', label: 'New semester' },
 ];
+// old addresses (bookmarks, links) -> where those things are now
+const MOVED = { students: '#/students', mechanchos: '#/data/mechanchos', rooms: '#/data/rooms', staff: '#/data/staff', backups: '#/data/backups' };
 
-export default function Settings({ user, sub }) {
-  const tab = TABS.some(t => t.key === sub) ? sub : 'students';
+export default function Settings({ sub }) {
+  if (MOVED[sub]) { window.location.replace(MOVED[sub]); return null; }
+  const tab = TABS.some(t => t.key === sub) ? sub : 'year';
   return (
     <>
       <div className="page-head"><div><h1>Setup</h1></div></div>
-      <OfficeAddress />
       <div className="tabs settings-tabs" role="tablist">
         {TABS.map(t => (
           <a key={t.key} role="tab" aria-selected={tab === t.key} className={`tab-link${tab === t.key ? ' active' : ''}`} href={`#/settings/${t.key}`}>{t.label}</a>
         ))}
       </div>
       <div className="settings-pane">
-        {tab === 'students' && <StudentsManager />}
-        {tab === 'mechanchos' && <Mechanchos />}
-        {tab === 'rooms' && <RoomsCard />}
-        {tab === 'template' && <Templates />}
-        {tab === 'staff' && <><Users me={user} /><MyPassword /></>}
-        {tab === 'excel' && <ExportPage />}
         {tab === 'year' && <><NewYearCard /><PastYearsCard /></>}
-        {tab === 'backups' && <><Health /><DataCheck /><Backups /></>}
+        {tab === 'template' && <Templates />}
+        {tab === 'excel' && <ExportPage />}
+        {tab === 'semester' && <SemesterTab />}
       </div>
     </>
   );
 }
 
-/** Settings > Students: add, edit, deactivate or delete girls. */
-function StudentsManager() {
-  const { data, error, reload } = useLoad('/api/students');
-  const { data: mechData } = useLoad('/api/mechanchos');
-  const [search, setSearch] = useState('');
-  const [editing, setEditing] = useState(null);
-  if (error) return <ErrorBox error={error} />;
-  if (!data) return <Loading />;
-  const students = data.students;
-  const classes = [...new Set(students.map(s => s.className).filter(Boolean))].sort();
-  const shown = students.filter(s => matches(search, s.firstName, s.lastName, s.className, s.mechanechesName));
-  return (
-    <div className="card">
-      <div className="toolbar">
-        <input type="search" placeholder="Search…" value={search} onChange={e => setSearch(e.target.value)} aria-label="Search students" />
-        <button className="primary" onClick={() => setEditing({})}>+ Add student</button>
-        <span className="count">{shown.length}</span>
-      </div>
-      <div className="table-wrap" style={{ border: '1px solid var(--border)', borderRadius: 10, maxHeight: 560, overflowY: 'auto' }}>
-        <table>
-          <thead><tr><th>Name</th><th>Class</th><th>Mechaneches</th></tr></thead>
-          <tbody>{shown.map(s => (
-            <tr key={s.id} className="clickable" onClick={() => setEditing(s)}>
-              <td>{s.lastName}, {s.firstName}</td><td>{s.className}</td><td>{s.mechanechesName || '—'}</td>
-            </tr>
-          ))}</tbody>
-        </table>
-        {!shown.length && <div className="empty">No students.</div>}
-      </div>
-      {editing && <StudentForm student={editing} mechanchos={mechData?.mechanchos || []} classes={classes}
-        onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
-    </div>
-  );
-}
 
-function Users({ me }) {
+export function Users({ me }) {
   const { data, error, reload, setData } = useLoad('/api/users');
   const [modal, setModal] = useState(null);
   const remove = async u => {
@@ -168,7 +128,7 @@ function ResetPassword({ user, onClose }) {
   );
 }
 
-function MyPassword() {
+export function MyPassword() {
   const [form, set, setForm] = useForm({ currentPassword: '', newPassword: '', newPassword2: '' });
   const { busy, error, setError, save } = useSaver();
   const submit = async e => {
@@ -201,7 +161,7 @@ const ago = iso => {
 
 /** Data check (USER, Dec 2026): every problem the automatic check found, the exact records, and how to fix each one -
  * a button for the safe fixes (a backup is made first), or a link to the screen where it can be corrected. */
-function DataCheck() {
+export function DataCheck() {
   const { data, error, reload, setData } = useLoad('/api/data-check');
   const [busy, setBusy] = useState(false);
   const fix = async (p, ids) => {
@@ -246,7 +206,7 @@ function DataCheck() {
 }
 
 /** Is everything working? Database, live updates, backups, problems in the log, disk space. */
-function Health() {
+export function Health() {
   const { data, error, reload } = useLoad('/api/health');
   const [open, setOpen] = useState(false);
   if (error) return <div className="card"><h2>System health</h2><ErrorBox error={error} /></div>;
@@ -292,7 +252,7 @@ function Health() {
   );
 }
 
-function Backups() {
+export function Backups() {
   const { data, error, setData } = useLoad('/api/backups');
   const { busy, error: saveError, save } = useSaver();
   const backupNow = async () => {
@@ -330,7 +290,7 @@ function Backups() {
 }
 
 /** The address to type on the other office computers. */
-function OfficeAddress() {
+export function OfficeAddress() {
   const { data } = useLoad('/api/server-info');
   if (!data || data.localOnly) return null;
   return (

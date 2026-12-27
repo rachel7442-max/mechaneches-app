@@ -235,6 +235,11 @@ START-APP-MAC.command    Mac double-click launcher
    count). Whole day paid even if some meetings were "RS – Mechaneches absent" (listed); ALL of them = "Didn't come" (times
    shown, 0 paid). One explanation box per meeting (meetings.payroll_note, SQLite 006 / PG 003, PUT
    /api/meetings/:id/payroll-note, saved on blur). Mechaneches filter. Excel: sheets Payroll (totals) + Days (remarks).
+   "Administration" tab (USER, Dec 2026; adminReport, GET /api/reports/admin + .xlsx; opens on "School year"): one card per
+   Mechaneches = table of HER girls (Name | Class | Held | all meetings in the dates as tracker chips, TrackerDate from
+   Students.jsx; with another Mechaneches = her initials) + counts (girls, held, average per girl, with another Mechaneches,
+   reschedules by reason, not marked, booked, never met); then "Other girls" she met / is booked with (Requested = "By girl /
+   Mechaneches" from the requests table, else –) + counts. Header = all meetings held with her. Taken-off girls left out.
    Before: COMPLETED meetings per Mechaneches who held them, by actual date, for a date range (presets: this/last week, this/last month, school year,
    custom); "Attendance" tab (was Meetings, USER Dec 2026) = filter by dates, status, Mechaneches, girl; columns Date | Time | Period |
    Name | Class | Status (no Mechaneches / Met with); Excel the same (sheet "Attendance"). Screen + Excel + print. Was planned as: by student/Mechaneches/all, date filters (week/month/year/custom), status filters, payroll =
@@ -288,14 +293,16 @@ Mechaneches on meeting rows).
   history.state (Week goTab does). Print pages keep their own Back button.
 - Sidebar (user request) = daily work only: Dashboard, Weekly Scheduling, Notes (checkbox icon), then heading "Management":
   Meeting Tracker (= the Students page, #/students), Exports (#/exports, pages/Data.jsx, was "Data"), Reports (two-papers icon);
-  then heading "System": Setup (= the Settings page, #/settings, shown as "Setup" everywhere), Data (#/data, pages/DataPage.jsx,
-  database icon, BLANK for now - USER Dec 2026). No "Scheduling" heading. The sidebar "Print"
+  then heading "System": Setup (#/settings, Settings.jsx) = tabs School year | Weekly Template | Excel | New semester
+  (USER Dec 2026; "New semester" moved here from the Meeting Tracker = SemesterTab in Students.jsx), and Data (#/data/<tab>,
+  DataPage.jsx, database icon) = Mechanchos | Rooms | Office staff | Backups (+ "Other office computers" address). The old
+  Setup Students tab is GONE (girls are added/edited on the Meeting Tracker). Old #/settings/<moved tab> links redirect. No "Scheduling" heading. The sidebar "Print"
   page (#/publish) is hidden (user, Dec 2026): each week row in Weekly Scheduling has a Print button → #/weeks/ID?tab=publish. ALL SETUP is in
   Settings tabs (`#/settings/<tab>`): students (add/edit), mechanchos, rooms, template, staff (add, reset,
   DELETE, own password), excel (downloads only; USER Dec 2026: the general Excel upload was removed from Settings - girls come in via School year + New semester; #/import still works hidden, e.g. for an empty system), year, backups. Old pages (#/mechanchos, #/rooms, #/templates, #/import,
   #/export) still work but are hidden from the sidebar. Permanent DELETE endpoints for mechanchos/rooms/users (NOT students):
   links are set NULL; past meetings keep snapshot names. Can't delete yourself or the last active user.
-- Students page has "Add a student" and "New semester" (USER, Dec 2026: Change classes and/or Change Mechanchos, one window; Excel
+- Students page has "Add a student". "New semester" is in Setup -> New semester (USER, Dec 2026: Change classes and/or Change Mechanchos, one window; Excel
   Name + Class and/or Mechaneches column, Mechaneches matched by short/display name without title, unknown ones listed;
   only students.class_name / mechaneches_id change — meetings keep their snapshot Mechaneches, so the tracker keeps the old one;
   POST /api/students/classes takes {id, className?, mechanechesId?}). Was "Change classes" (end of semester; USER: the school MIXES classes every semester, so

@@ -193,7 +193,7 @@ td.actions-cell { text-align: right; white-space: nowrap; }
 .error-box { background: var(--danger-soft); color: #8e2219; border-color: #f3c7c2; }
 .ok-box { background: var(--success-soft); color: #0e5c39; border-color: #bde3cc; }
 .warn-box { background: var(--warn-soft); color: #6e4600; border-color: #f2dc9f; }
-/* Data check (USER, Dec 2026): orange so it is noticed; the Dashboard line leads to Setup -> Backups -> Data check */
+/* Data check (USER, Dec 2026): orange so it is noticed; the Dashboard line leads to Data -> Backups -> Data check */
 .data-alert { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: #ff8a1f; color: #fff; font-weight: 400;
   border-radius: 10px; padding: 12px 16px; margin-bottom: 14px; text-decoration: none; box-shadow: var(--shadow); }
 .data-alert:hover { background: #f07800; color: #fff; }
@@ -246,6 +246,8 @@ a.stat:hover { border-color: #b9cbe4; box-shadow: 0 4px 14px rgba(16, 24, 40, .0
 .modal-head h2 { margin: 0; font-size: 1.25rem; }
 .modal-body { padding: 6px 24px 20px; }
 .modal-foot { padding: 14px 24px; border-top: 1px solid var(--border); background: #fafbfd; border-radius: 0 0 16px 16px; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.card-foot { display: flex; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.card-foot .right { display: flex; gap: 10px; margin-left: auto; align-items: center; }
 .modal-foot .right { display: flex; gap: 10px; margin-left: auto; align-items: center; }
 .close-x { border: none; background: none; box-shadow: none; padding: 6px; min-height: 0; color: var(--muted); border-radius: 8px; }
 .close-x:hover { background: #f0f3f8; color: var(--text); }
@@ -649,6 +651,12 @@ th { font-weight: 600; }
 .notes-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
 .notes-side .page-head { margin-bottom: 10px; }
 .notes-side .toolbar input[type=search] { flex: 1; min-width: 0; }
+/* USER (Dec 2026): both white cards reach the bottom of the screen (same height, symmetrical) */
+@media screen and (min-width: 861px) {
+  .notes-split { align-items: stretch; min-height: calc(100vh - 72px); }
+  .notes-side { display: flex; flex-direction: column; }
+  .notes-side > .notes-card { flex: 1; margin-bottom: 0; }
+}
 @media (max-width: 860px) { .notes-split { grid-template-columns: 1fr; } }
 .note-comment { font-size: .88rem; color: var(--text-2); white-space: pre-wrap; margin-top: 3px; }
 .note-row.highlight { background: #fff8e1; box-shadow: inset 3px 0 0 #e2a823; }
@@ -724,6 +732,21 @@ th { font-weight: 600; }
 .pay-note:hover, .pay-note:focus { border-color: var(--border, #dde3ea); background: #fff; }
 .pay-note-print { display: none; }
 .payroll-total { padding: 10px 16px; font-size: 18px; }
+.admin-table { width: 100%; table-layout: fixed; }
+.admin-table td { vertical-align: top; overflow-wrap: anywhere; }
+.admin-table th:nth-child(1) { width: 230px; } .admin-table th:nth-child(2) { width: 70px; } .admin-table th:nth-child(3) { width: 150px; }
+.admin-table td { padding-top: 7px; padding-bottom: 7px; }
+.admin-table .nowrap { white-space: nowrap; }
+.admin-sum { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 16px 12px; color: var(--text-2, #475467); background: #f8fafc; border-top: 1px solid var(--border, #dde3ea); }
+.admin-card .admin-table + .empty + .admin-sum, .admin-card .admin-sum + .admin-table { border-top: 1px solid var(--border, #dde3ea); }
+@media print {
+  .admin-card { break-inside: auto; }
+  .admin-table tr { break-inside: avoid; }
+  .admin-table th, .admin-table td { font-size: 10pt; padding: 3px 6px; }
+  .admin-table th:nth-child(1) { width: 30%; } .admin-table th:nth-child(2) { width: 8%; } .admin-table th:nth-child(3) { width: 15%; }
+  .admin-sum { font-size: 10pt; padding: 4px 10px 6px; }
+  .admin-card .td { font-size: 9pt; padding: 0 3px; }
+}
 @media print {
   html, body, .layout, .main, #root { min-height: 0 !important; height: auto !important; }
   .report-title { font-size: 13pt; margin: 0 0 8px; }

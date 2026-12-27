@@ -321,6 +321,25 @@ test('payroll: first to last meeting + 15 minutes; a day with no times = hours u
   ok(await api.get(`/api/reports/payroll.xlsx?${q}`), 'payroll excel');
 });
 
+test('administration report: her girls with their meetings, other girls with who asked, counts', async () => {
+  const q = `from=${addDays(PAST_WEEK, -60)}&to=${addDays(FUTURE_WEEK, 6)}`;
+  const a = ok(await api.get(`/api/reports/admin?${q}`), 'admin');
+  const one = a.people.find(p => p.id === ids.mA);
+  assert.ok(one, JSON.stringify(a).slice(0, 300));
+  const other = one.others.find(g => g.id === ids.s4);
+  assert.equal(other?.requestedBy, 'girl', 'Dora asked to meet Testone');
+  assert.ok(other.meetings.some(m => m.status === 'completed'));
+  assert.ok(!one.girls.some(g => g.id === ids.s4), 'not one of her own girls');
+  const s = one.ownSummary;
+  assert.equal(s.girls, one.girls.length);
+  assert.equal(s.completed, one.girls.reduce((n, g) => n + g.meetings.filter(m => m.status === 'completed').length, 0));
+  assert.equal(s.average, Math.round(s.completed / s.girls * 10) / 10);
+  assert.equal(one.total.completed, s.completed - s.withOthers + one.otherSummary.completed, 'held with her = her girls with her + other girls');
+  assert.ok(one.total.rs >= 1 && one.total.rs === s.rs - one.girls.reduce((n, g) => n + g.meetings.filter(m => m.other && (m.status === 'rs' || m.status === 'rsa')).length, 0) + one.otherSummary.rs, 'the RSA counts as a reschedule');
+  assert.equal(ok(await api.get(`/api/reports/admin?${q}&mechanechesId=${ids.mB}`), 'one Mechaneches').people.length, 1);
+  ok(await api.get(`/api/reports/admin.xlsx?${q}`), 'admin excel');
+});
+
 test('Excel: export everything, import it back = no changes', async () => {
   const file = await api.get('/api/export/all');
   assert.equal(file.status, 200);

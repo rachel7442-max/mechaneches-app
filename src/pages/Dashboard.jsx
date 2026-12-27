@@ -41,7 +41,7 @@ export default function Dashboard() {
         </Modal>
       )}
       {data.keepAwakeLate && <div className="warn-box"><Icon name="alert" size={18} /> The vacation keep-awake hasn't run since {shortDate(data.keepAwakeLate)} – check cron-job.org</div>}
-      {data.dataWarning && <a className="data-alert" href="#/settings/backups"><Icon name="alert" size={18} /> Data check found a problem: {data.dataWarning} <span className="data-alert-fix">Fix it →</span></a>}
+      {data.dataWarning && <a className="data-alert" href="#/data/backups"><Icon name="alert" size={18} /> Data check found a problem: {data.dataWarning} <span className="data-alert-fix">Fix it →</span></a>}
       {data.certEnding && <div className="warn-box"><Icon name="alert" size={18} /> The Supabase certificate ends {shortDate(data.certEnding)}, {data.certEnding.slice(0, 4)} – see "Every few years" on the office sheet</div>}
       {data.activeStudents === 0 && (
         <div className="warn-box"><Icon name="alert" size={18} /> The system is empty. Start by <a href="#/import">importing your Excel workbook</a>.</div>

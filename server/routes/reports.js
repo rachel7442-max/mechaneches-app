@@ -3,7 +3,7 @@ import ExcelJS from 'exceljs';
 import { all, get, run } from '../db.js';
 import { bad, notFound, sendFile } from '../http.js';
 import { isIsoDate, today } from '../dates.js';
-import { formatTime } from '../util.js';
+import { formatTime, stripTitle } from '../util.js';
 import { addSheet } from '../excel/exporter.js';
 
 const STATUS_TEXT = { completed: 'Completed', scheduled: 'Scheduled', rs: 'RS', rsa: 'RSA' };
@@ -86,6 +86,92 @@ export function payrollReport(query) {
     daysNoTimes: list.reduce((n, p) => n + p.daysNoTimes, 0), people: list };
 }
 
+/**
+ * Administration (USER, Dec 2026): per Mechaneches, a table of HER girls with all their meetings in the dates (also the
+ * ones with another Mechaneches - that teacher's initials), then "Other girls" = girls who met / are booked with her but
+ * are not hers, with who asked for it (from Requests) if known. Counts under each table. Girls taken off a week
+ * (last-minute) are not meetings, so they are left out.
+ */
+export function adminReport(query) {
+  const { from, to } = range(query);
+  const now = today();
+  const only = Number(query.get('mechanechesId')) || null;
+  const mechs = all(`SELECT id, display_name AS name, short_name AS last, first_initial AS fi, active FROM mechanchos
+    WHERE (? IS NULL OR id = ?) ORDER BY short_name, id`, only, only);
+  const girls = all(`SELECT id, first_name AS first, last_name AS last, class_name AS cls, mechaneches_id AS mid FROM students
+    WHERE active = 1 ORDER BY last_name, first_name, id`);
+  const meetings = all(`SELECT m.id, m.student_id AS sid, m.student_name AS studentName, m.class_name AS cls, ${EFFECTIVE} AS date,
+    m.status, m.rs_reason AS rsReason, m.rs_note AS rsNote, m.mechaneches_id AS mid, m.mechaneches_name AS mname,
+    me.display_name AS display, me.short_name AS mlast, me.first_initial AS fi
+    FROM meetings m LEFT JOIN mechanchos me ON me.id = m.mechaneches_id
+    WHERE ${EFFECTIVE} BETWEEN ? AND ? AND NOT (m.status IN ('rs', 'rsa') AND m.week_slot_id IS NULL AND m.source = 'app')
+    ORDER BY date, m.start_time, m.id`, from, to);
+  const requests = all(`SELECT student_id AS sid, mechaneches_id AS mid, by_girl AS byGirl, by_mechaneches AS byMech
+    FROM requests ORDER BY request_date, id`);
+  const reqOf = new Map(); // "girl:mech" -> who asked
+  for (const q of requests) {
+    const k = `${q.sid}:${q.mid}`, o = reqOf.get(k) || { girl: false, mech: false };
+    o.girl ||= !!q.byGirl; o.mech ||= !!q.byMech; reqOf.set(k, o);
+  }
+  const requestedBy = (sid, mid) => {
+    const o = reqOf.get(`${sid}:${mid}`);
+    return o ? [o.girl && 'girl', o.mech && 'Mechaneches'].filter(Boolean).join(' & ') || '?' : '';
+  };
+  const bySid = new Map();
+  for (const m of meetings) if (m.sid != null) (bySid.get(m.sid) || bySid.set(m.sid, []).get(m.sid)).push(m);
+  const initials = m => `${(m.fi || '').slice(0, 1)}${(m.mlast || stripTitle(m.mname || '')).slice(0, 1)}`.toUpperCase();
+  const view = (m, own) => ({
+    id: m.id, date: m.date, status: m.status, rsReason: m.rsReason, rsNote: m.rsNote,
+    ...(m.mid !== own ? { other: initials(m), otherName: m.display || m.mname } : {}),
+  });
+  const counts = list => {
+    const c = { meetings: 0, completed: 0, rs: 0, girlAbsent: 0, mechAbsent: 0, otherRs: 0, unmarked: 0, booked: 0 };
+    for (const m of list) {
+      c.meetings++;
+      if (m.status === 'completed') c.completed++;
+      else if (m.status === 'rs' || m.status === 'rsa') {
+        c.rs++;
+        if (m.rsReason === 'student_absent') c.girlAbsent++; else if (m.rsReason === 'mechaneches_absent') c.mechAbsent++; else c.otherRs++;
+      } else if (m.date >= now) c.booked++; else c.unmarked++;
+    }
+    return c;
+  };
+  const people = mechs.map(me => {
+    const own = girls.filter(g => g.mid === me.id).map(g => {
+      const list = bySid.get(g.id) || [];
+      return { id: g.id, name: `${g.last}, ${g.first}`, className: g.cls, meetings: list.map(m => view(m, me.id)),
+        completed: list.filter(m => m.status === 'completed').length };
+    });
+    const ownIds = new Set(own.map(g => g.id));
+    const others = new Map();
+    for (const m of meetings) {
+      if (m.mid !== me.id || (m.sid != null && ownIds.has(m.sid))) continue;
+      const k = m.sid ?? `name:${m.studentName}`;
+      if (!others.has(k)) {
+        const g = m.sid != null ? girls.find(x => x.id === m.sid) : null;
+        others.set(k, { id: m.sid, name: g ? `${g.last}, ${g.first}` : m.studentName, className: g ? g.cls : m.cls,
+          requestedBy: m.sid != null ? requestedBy(m.sid, me.id) : '', meetings: [] });
+      }
+      others.get(k).meetings.push(view(m, me.id));
+    }
+    const otherList = [...others.values()].sort((a, b) => a.name.localeCompare(b.name));
+    const withHer = meetings.filter(m => m.mid === me.id);
+    const ownMeetings = own.flatMap(g => bySid.get(g.id) || []);
+    const ownCounts = counts(ownMeetings);
+    return {
+      id: me.id, name: me.name, active: !!me.active, girls: own, others: otherList,
+      ownSummary: { girls: own.length, ...ownCounts,
+        average: own.length ? Math.round(ownCounts.completed / own.length * 10) / 10 : 0,
+        withOthers: ownMeetings.filter(m => m.status === 'completed' && m.mid !== me.id).length,
+        neverMet: own.filter(g => !g.completed).length },
+      otherSummary: { girls: otherList.length, ...counts(otherList.flatMap(g => g.meetings)),
+        requested: otherList.filter(g => g.requestedBy).length },
+      total: counts(withHer),
+    };
+  }).filter(p => p.active || p.girls.length || p.others.length || p.total.meetings);
+  return { from, to, today: now, people };
+}
+
 const duration = n => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
 
 const asDate = s => (s ? new Date(`${s}T00:00:00Z`) : null);
@@ -121,6 +207,28 @@ export function addPayrollSheets(wb, p) {
 export default function register(r) {
   r.get('/api/reports/meetings', ({ query }) => ({ meetings: meetingsReport(query) }));
   r.get('/api/reports/payroll', ({ query }) => payrollReport(query));
+  r.get('/api/reports/admin', ({ query }) => adminReport(query));
+
+  r.get('/api/reports/admin.xlsx', async ({ query, res }) => {
+    const a = adminReport(query);
+    const wb = new ExcelJS.Workbook();
+    const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const text = m => `${MON[Number(m.date.slice(5, 7)) - 1]} ${Number(m.date.slice(8))}${m.other ? ` ${m.other}` : ''}${m.status === 'completed' ? '' : m.status === 'rs' || m.status === 'rsa' ? ' RS' : m.date >= a.today ? ' booked' : ' ?'}`;
+    const rows = [];
+    for (const p of a.people) {
+      const s = p.ownSummary, o = p.otherSummary;
+      for (const g of p.girls) rows.push({ mech: p.name, kind: 'Her girl', name: g.name, cls: g.className, req: '', n: g.completed, dates: g.meetings.map(text).join(', ') });
+      for (const g of p.others) rows.push({ mech: p.name, kind: 'Other girl', name: g.name, cls: g.className, req: g.requestedBy ? `By ${g.requestedBy}` : '', n: g.meetings.filter(m => m.status === 'completed').length, dates: g.meetings.map(text).join(', ') });
+      rows.push({ mech: p.name, kind: 'Total', name: `${p.total.completed} meetings held, ${s.girls} girls, average ${s.average}, ${p.total.rs} RS (${s.girlAbsent + o.girlAbsent} girl absent, ${s.mechAbsent + o.mechAbsent} Mechaneches absent), ${s.neverMet} never met, ${o.girls} other girls` });
+    }
+    const ws = addSheet(wb, 'Administration', [
+      { header: 'Mechaneches', key: 'mech', width: 22 }, { header: '', key: 'kind', width: 11 }, { header: 'Name', key: 'name', width: 26 },
+      { header: 'Class', key: 'cls', width: 8 }, { header: 'Requested', key: 'req', width: 22 }, { header: 'Held', key: 'n', width: 7 },
+      { header: 'Meetings (with another Mechaneches: her initials)', key: 'dates', width: 80 },
+    ], rows);
+    ws.eachRow((row, i) => { if (i > 1 && row.getCell('kind').value === 'Total') row.font = { bold: true }; });
+    sendFile(res, Buffer.from(await wb.xlsx.writeBuffer()), `Administration ${a.from} to ${a.to}.xlsx`);
+  });
 
   r.get('/api/reports/meetings.xlsx', async ({ query, res }) => {
     const rows = meetingsReport(query);
