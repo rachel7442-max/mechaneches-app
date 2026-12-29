@@ -99,8 +99,8 @@ export function adminReport(query) {
   const mechs = all(`SELECT id, display_name AS name, short_name AS last, first_initial AS fi, active FROM mechanchos
     WHERE (? IS NULL OR id = ?) ORDER BY short_name, id`, only, only);
   const girls = all(`SELECT id, first_name AS first, last_name AS last, class_name AS cls, mechaneches_id AS mid FROM students
-    WHERE active = 1 ORDER BY last_name, first_name, id`);
-  const meetings = all(`SELECT m.id, m.student_id AS sid, m.student_name AS studentName, m.class_name AS cls, ${EFFECTIVE} AS date,
+    WHERE active = 1 ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE, id`);
+  const meetings = all(`SELECT m.id, m.student_id AS sid, m.assigned_mechaneches_id AS aid, m.is_request AS isRequest, m.student_name AS studentName, m.class_name AS cls, ${EFFECTIVE} AS date,
     m.status, m.rs_reason AS rsReason, m.rs_note AS rsNote, m.mechaneches_id AS mid, m.mechaneches_name AS mname,
     me.display_name AS display, me.short_name AS mlast, me.first_initial AS fi
     FROM meetings m LEFT JOIN mechanchos me ON me.id = m.mechaneches_id
@@ -136,11 +136,18 @@ export function adminReport(query) {
     }
     return c;
   };
+  // Whose girl she was is decided PER MEETING (like the Meeting Tracker): a meeting is "hers" when it was booked as her
+  // own girl's meeting (assigned_mechaneches_id at booking, not a request). So after New semester moves a girl to another
+  // Mechaneches, her earlier meetings still count as her old Mechaneches's own girl - not as "Other girls".
+  const wasHers = (m, id) => m.aid === id && !m.isRequest;
   const people = mechs.map(me => {
-    const own = girls.filter(g => g.mid === me.id).map(g => {
-      const list = bySid.get(g.id) || [];
-      return { id: g.id, name: `${g.last}, ${g.first}`, className: g.cls, meetings: list.map(m => view(m, me.id)),
-        completed: list.filter(m => m.status === 'completed').length };
+    const former = new Set(meetings.filter(m => m.sid != null && wasHers(m, me.id)).map(m => m.sid));
+    const own = girls.filter(g => g.mid === me.id || former.has(g.id)).map(g => {
+      const now = g.mid === me.id;
+      // her girl now: all her meetings; a girl who was hers before: only the meetings from when she was hers
+      const list = (bySid.get(g.id) || []).filter(m => now || wasHers(m, me.id));
+      return { id: g.id, name: `${g.last}, ${g.first}`, className: g.cls, ...(now ? {} : { before: true }),
+        meetings: list.map(m => view(m, me.id)), completed: list.filter(m => m.status === 'completed').length, list };
     });
     const ownIds = new Set(own.map(g => g.id));
     const others = new Map();
@@ -156,13 +163,14 @@ export function adminReport(query) {
     }
     const otherList = [...others.values()].sort((a, b) => a.name.localeCompare(b.name));
     const withHer = meetings.filter(m => m.mid === me.id);
-    const ownMeetings = own.flatMap(g => bySid.get(g.id) || []);
+    const ownMeetings = own.flatMap(g => g.list);
     const ownCounts = counts(ownMeetings);
+    for (const g of own) delete g.list;
     return {
       id: me.id, name: me.name, active: !!me.active, girls: own, others: otherList,
       ownSummary: { girls: own.length, ...ownCounts,
         average: own.length ? Math.round(ownCounts.completed / own.length * 10) / 10 : 0,
-        withOthers: ownMeetings.filter(m => m.status === 'completed' && m.mid !== me.id).length,
+        withOthers: ownMeetings.filter(m => m.status === 'completed' && m.mid !== me.id && (m.isRequest || m.mid !== m.aid)).length,
         neverMet: own.filter(g => !g.completed).length },
       otherSummary: { girls: otherList.length, ...counts(otherList.flatMap(g => g.meetings)),
         requested: otherList.filter(g => g.requestedBy).length },
@@ -219,7 +227,7 @@ export default function register(r) {
       const s = p.ownSummary, o = p.otherSummary;
       for (const g of p.girls) rows.push({ mech: p.name, kind: 'Her girl', name: g.name, cls: g.className, req: '', n: g.completed, dates: g.meetings.map(text).join(', ') });
       for (const g of p.others) rows.push({ mech: p.name, kind: 'Other girl', name: g.name, cls: g.className, req: g.requestedBy ? `By ${g.requestedBy}` : '', n: g.meetings.filter(m => m.status === 'completed').length, dates: g.meetings.map(text).join(', ') });
-      rows.push({ mech: p.name, kind: 'Total', name: `${p.total.completed} meetings held, ${s.girls} girls, average ${s.average}, ${p.total.rs} RS (${s.girlAbsent + o.girlAbsent} girl absent, ${s.mechAbsent + o.mechAbsent} Mechaneches absent), ${s.neverMet} never met, ${o.girls} other girls` });
+      rows.push({ mech: p.name, kind: 'Total', name: `${p.total.completed} meetings held, ${s.girls} girls, average ${s.average}, ${p.total.rs} RS (${p.total.girlAbsent} girl absent, ${p.total.mechAbsent} Mechaneches absent), ${s.neverMet} never met, ${o.girls} other girls` });
     }
     const ws = addSheet(wb, 'Administration', [
       { header: 'Mechaneches', key: 'mech', width: 22 }, { header: '', key: 'kind', width: 11 }, { header: 'Name', key: 'name', width: 26 },

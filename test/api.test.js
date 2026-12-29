@@ -338,6 +338,18 @@ test('administration report: her girls with their meetings, other girls with who
   assert.ok(one.total.rs >= 1 && one.total.rs === s.rs - one.girls.reduce((n, g) => n + g.meetings.filter(m => m.other && (m.status === 'rs' || m.status === 'rsa')).length, 0) + one.otherSummary.rs, 'the RSA counts as a reschedule');
   assert.equal(ok(await api.get(`/api/reports/admin?${q}&mechanechesId=${ids.mB}`), 'one Mechaneches').people.length, 1);
   ok(await api.get(`/api/reports/admin.xlsx?${q}`), 'admin excel');
+  // New semester moves a girl to another Mechaneches: her earlier meetings still belong to her old Mechaneches's girls
+  const moved = one.girls.find(g => g.meetings.some(m => m.status === 'completed' && !m.other));
+  assert.ok(moved, 'a girl of Testone with a meeting');
+  const before = ok(await api.get(`/api/reports/admin?${q}&mechanechesId=${ids.mB}`), 'B').people[0].ownSummary.withOthers;
+  ok(await api.post('/api/students/classes', { changes: [{ id: moved.id, mechanechesId: ids.mB }] }), 'move her');
+  const b = ok(await api.get(`/api/reports/admin?${q}`), 'admin');
+  const oldMech = b.people.find(p => p.id === ids.mA), newMech = b.people.find(p => p.id === ids.mB);
+  assert.equal(oldMech.girls.find(g => g.id === moved.id)?.before, true, 'still under her old Mechaneches (earlier)');
+  assert.ok(!oldMech.others.some(g => g.id === moved.id), 'not an "other girl" of her old Mechaneches');
+  assert.ok(newMech.girls.some(g => g.id === moved.id));
+  assert.equal(newMech.ownSummary.withOthers, before, 'her old meetings are not "with another Mechaneches"');
+  ok(await api.post('/api/students/classes', { changes: [{ id: moved.id, mechanechesId: ids.mA }] }), 'move her back');
 });
 
 test('Excel: export everything, import it back = no changes', async () => {

@@ -8,7 +8,7 @@ import { TrackerDate } from './Students.jsx';
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** Date presets -> [from, to] */
-function presetRange(p, yearStart) {
+function presetRange(p, yearStart, withFuture) {
   const t = new Date(), y = t.getFullYear(), m = t.getMonth();
   const sunday = addDays(todayIso(), -dayOf(todayIso()));
   switch (p) {
@@ -16,7 +16,7 @@ function presetRange(p, yearStart) {
     case 'lastweek': return [addDays(sunday, -7), addDays(sunday, -1)];
     case 'month': return [iso(new Date(y, m, 1)), iso(new Date(y, m + 1, 0))];
     case 'lastmonth': return [iso(new Date(y, m - 1, 1)), iso(new Date(y, m, 0))];
-    case 'year': return [yearStart, todayIso()];
+    case 'year': return [yearStart, withFuture ? addDays(addDays(yearStart, 365), -1) : todayIso()]; // Administration: also what is booked
     default: return null;
   }
 }
@@ -26,15 +26,20 @@ export default function Reports() {
   const { data: mechData } = useLoad('/api/mechanchos');
   const { data: stData } = useLoad('/api/students');
   const [kind, setKind] = useState('payroll');
-  const [preset, setPreset] = useState('month');
-  const [custom, setCustom] = useState([addDays(todayIso(), -30), todayIso()]);
+  // each tab keeps its own dates (Administration starts on the whole school year)
+  const [presets, setPresets] = useState({ payroll: 'month', meetings: 'month', admin: 'year' });
+  const [customs, setCustoms] = useState({});
+  const preset = presets[kind];
+  const setPreset = v => setPresets(p => ({ ...p, [kind]: v }));
+  const custom = customs[kind] || [addDays(todayIso(), -30), todayIso()];
+  const setCustom = v => setCustoms(c => ({ ...c, [kind]: v }));
   const [mech, setMech] = useState('');
   const [student, setStudent] = useState('');
   const [status, setStatus] = useState('all');
 
   const t = new Date();
   const yearStart = years && years.currentStart !== '0000-01-01' ? years.currentStart : iso(new Date(t.getMonth() >= 7 ? t.getFullYear() : t.getFullYear() - 1, 7, 1));
-  const [from, to] = presetRange(preset, yearStart) || custom;
+  const [from, to] = presetRange(preset, yearStart, kind === 'admin') || custom;
   const qs = new URLSearchParams({ from, to, mechanechesId: mech, ...(kind === 'meetings' ? { status, studentId: student } : {}) });
   const url = `/api/reports/${kind}?${qs}`;
 
@@ -51,7 +56,7 @@ export default function Reports() {
       <div className="tabs no-print">
         <button className={kind === 'payroll' ? 'active' : ''} onClick={() => setKind('payroll')}>Payroll</button>
         <button className={kind === 'meetings' ? 'active' : ''} onClick={() => setKind('meetings')}>Attendance</button>
-        <button className={kind === 'admin' ? 'active' : ''} onClick={() => { setKind('admin'); if (kind !== 'admin') setPreset('year'); }}>Administration</button>
+        <button className={kind === 'admin' ? 'active' : ''} onClick={() => setKind('admin')}>Administration</button>
       </div>
 
       <div className="toolbar no-print">
@@ -108,7 +113,7 @@ function Admin({ url }) {
         <table className="admin-table">
           <thead><tr><th>Her girls</th><th>Class</th><th>Held</th><th>Meetings</th></tr></thead>
           <tbody>{p.girls.map(g => (
-            <tr key={g.id}><td className="nowrap">{g.name}</td><td>{g.className}</td><td>{g.completed}</td>
+            <tr key={g.id}><td className="nowrap">{g.name}{g.before && <span className="muted" title="Was hers before the new semester"> (earlier)</span>}</td><td>{g.className}</td><td>{g.completed}</td>
               <td><div className="tr-dates">{g.meetings.map(m => <TrackerDate key={m.id} m={m} today={data.today} />)}</div></td></tr>
           ))}</tbody>
         </table>

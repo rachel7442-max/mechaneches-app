@@ -19,7 +19,12 @@ const TABS = [
 const MOVED = { students: '#/students', mechanchos: '#/data/mechanchos', rooms: '#/data/rooms', staff: '#/data/staff', backups: '#/data/backups' };
 
 export default function Settings({ sub }) {
-  if (MOVED[sub]) { window.location.replace(MOVED[sub]); return null; }
+  if (MOVED[sub]) {
+    // keep history.state (the Back arrow's depth), then let the app follow the new address
+    history.replaceState({ ...(history.state || {}) }, '', MOVED[sub]);
+    setTimeout(() => window.dispatchEvent(new HashChangeEvent('hashchange')));
+    return null;
+  }
   const tab = TABS.some(t => t.key === sub) ? sub : 'year';
   return (
     <>

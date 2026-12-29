@@ -141,9 +141,9 @@ function NameList({ items, text }) {
 /** Setup -> New semester (USER, Dec 2026: moved here from the Meeting Tracker). */
 export function SemesterTab() {
   const { data, error, reload } = useLoad('/api/students');
-  const { data: mechData } = useLoad('/api/mechanchos');
+  const { data: mechData, error: mechError } = useLoad('/api/mechanchos');
   const [round, setRound] = useState(0); // a new, empty form after each save
-  if (error) return <ErrorBox error={error} />;
+  if (error || mechError) return <ErrorBox error={error || mechError} />;
   if (!data || !mechData) return <Loading />;
   const students = data.students;
   const classes = [...new Set(students.map(s => s.className).filter(Boolean))].sort();
@@ -171,6 +171,19 @@ function SemesterForm({ students, classes, mechanchos, onClose, onSaved, inline 
     ...(classChanged(s) ? { className: finalOf(s) } : {}),
     ...(mechChanged(s) ? { mechanechesId: finalMech(s) || null } : {}),
   }));
+  // On its own Setup tab: leaving with unsaved changes asks first (a link in the app, or closing / reloading the page)
+  const unsaved = inline && changes.length > 0 && !busy;
+  useEffect(() => {
+    if (!unsaved) return;
+    const onClick = e => {
+      const a = e.target.closest?.('a[href^="#"]');
+      if (a && !confirm('Leave New semester? Your changes will be lost.')) { e.preventDefault(); e.stopPropagation(); }
+    };
+    const onUnload = e => { e.preventDefault(); e.returnValue = ''; };
+    document.addEventListener('click', onClick, true);
+    window.addEventListener('beforeunload', onUnload);
+    return () => { document.removeEventListener('click', onClick, true); window.removeEventListener('beforeunload', onUnload); };
+  }, [unsaved]);
   const mechName = id => String(id || '').startsWith('new:') ? String(id).slice(4) : mechanchos.find(m => String(m.id) === String(id))?.shortName || '';
   const girls = [...students].sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName))
     .filter(s => matches(search, s.firstName, s.lastName, s.className, edits[s.id], s.mechanechesName, mechName(mechEdits[s.id])));
@@ -198,7 +211,7 @@ function SemesterForm({ students, classes, mechanchos, onClose, onSaved, inline 
     <Frame inline={inline} onClose={onClose}
       footer={<div className="right">
         <span className="muted">{changes.length} girls change</span>
-        <button onClick={onClose} disabled={busy || (inline && !changes.length && !file)}>{inline ? 'Start over' : 'Cancel'}</button>
+        <button onClick={() => { if (!inline || !changes.length || confirm('Start over? Your changes will be lost.')) onClose(); }} disabled={busy || (inline && !changes.length && !file)}>{inline ? 'Start over' : 'Cancel'}</button>
         <button className="primary" disabled={busy || !changes.length} onClick={submit}>{busy ? 'Saving…' : 'Save'}</button>
       </div>}>
       <ErrorBox error={error} />

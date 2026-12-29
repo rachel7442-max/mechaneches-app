@@ -240,6 +240,9 @@ START-APP-MAC.command    Mac double-click launcher
    Students.jsx; with another Mechaneches = her initials) + counts (girls, held, average per girl, with another Mechaneches,
    reschedules by reason, not marked, booked, never met); then "Other girls" she met / is booked with (Requested = "By girl /
    Mechaneches" from the requests table, else –) + counts. Header = all meetings held with her. Taken-off girls left out.
+   Whose girl = PER MEETING (assigned_mechaneches_id at booking, not is_request): after New semester moves a girl, her old
+   Mechaneches still lists her "(earlier)" with the meetings from then. "School year" here runs to the year's end (bookings
+   show); each Reports tab keeps its own dates.
    Before: COMPLETED meetings per Mechaneches who held them, by actual date, for a date range (presets: this/last week, this/last month, school year,
    custom); "Attendance" tab (was Meetings, USER Dec 2026) = filter by dates, status, Mechaneches, girl; columns Date | Time | Period |
    Name | Class | Status (no Mechaneches / Met with); Excel the same (sheet "Attendance"). Screen + Excel + print. Was planned as: by student/Mechaneches/all, date filters (week/month/year/custom), status filters, payroll =
