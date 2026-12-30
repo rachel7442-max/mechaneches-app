@@ -12,6 +12,7 @@
     "dev": "node scripts/dev.js",
     "build": "vite build",
     "test": "node --test \"test/*.test.js\"",
+    "test:supabase": "node scripts/test-supabase.js",
     "setup": "npm install && npm run build"
   },
   "dependencies": {

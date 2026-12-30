@@ -241,7 +241,9 @@ START-APP-MAC.command    Mac double-click launcher
    reschedules by reason, not marked, booked, never met); then "Other girls" she met / is booked with (Requested = "By girl /
    Mechaneches" from the requests table, else –) + counts. Header = all meetings held with her. Taken-off girls left out.
    Whose girl = PER MEETING (assigned_mechaneches_id at booking, not is_request): after New semester moves a girl, her old
-   Mechaneches still lists her "(earlier)" with the meetings from then. "School year" here runs to the year's end (bookings
+   Mechaneches still lists her ("Earlier semester · now Mrs. X") with the meetings from then; under her NEW Mechaneches
+   those old meetings show first as grey dotted chips with who met her (OldDate, `old: true`), a divider, then hers - and
+   are NOT counted for the new one. "School year" here runs to the year's end (bookings
    show); each Reports tab keeps its own dates.
    Before: COMPLETED meetings per Mechaneches who held them, by actual date, for a date range (presets: this/last week, this/last month, school year,
    custom); "Attendance" tab (was Meetings, USER Dec 2026) = filter by dates, status, Mechaneches, girl; columns Date | Time | Period |
@@ -446,13 +448,41 @@ Mechaneches on meeting rows).
 - Settings hides "Other office computers" when HOST is local-only. Photos saved 10 per request. Week step kept in the
   address (?tab=, replaceState). UPDATE-APP.bat stops if git pull fails; uses npm ci.
 
+## Review fixes (Dec 30, 2026)
+- Renaming a girl / Mechaneches / room updates the snapshot names on her COMING meetings (status scheduled, date >= today;
+  newNameOnComingMeetings in data.js); past / marked meetings keep the old name.
+- New weeks / "use another template for a day" never copy slots of a DEACTIVATED Mechaneches.
+- Templates: one Mechaneches can't have two slots at the same day + time (400; copy-day skips such doubles).
+- Room clashes (two slots, same day + time + room): yellow line on the template page and the week's Availability /
+  Booking tabs (`roomClashes` in api.js, RoomClashes in Templates.jsx; one line per day + room + people with all times).
+- "Edit this week" on a girl marked Reschedule: "Put a different girl in this slot" / "Free the slot" (she stays
+  Reschedule with her reason) + "Change the status". Moving a meeting (any status) makes it Scheduled again, no actual date.
+- Templates page stays on a new / duplicated template (justMade ref). Payroll explanation box re-mounts when the saved
+  text changes (key = id + note), so a revisit never shows old text.
+- Passes without a time (imported) leave out "at …". Back arrow + links ask before leaving unsaved New semester changes
+  (src/leave.js setLeaveGuard / okToLeave; the browser's own Back button is not covered).
+- Change history also records: a booked slot changed on Availability ('Slot changed'), Finalized, Back to draft, Printed
+  (logWeek: week rows with no meeting).
+- SCREEN ERRORS: window errors, unhandled promise errors and broken screens (ScreenGuard in main.jsx: "Something went wrong
+  on this screen" + Reload) -> POST /api/client-error (logged in; 30 per 10 min; same error once a minute) -> server.log
+  "Screen error (...)" -> System health problems. Server messages shown on screen (err.data) are not reported.
+- pg-translate ID_TABLES gained 'requests' (on Supabase a new request came back empty); unit test: every SQLite table with
+  `id INTEGER PRIMARY KEY` must be in ID_TABLES.
+- TESTS: test/screens.test.js opens 24 screens in headless Chrome/Edge (found automatically, CHROME_PATH overrides; skipped
+  if none or if dist/ is out of date -> npm run build) on a temp server; fails on exceptions, console errors, red error
+  boxes, the broken-screen message, the login page, or "Screen error" in the log. Moves by location.hash (full reloads pile
+  up SSE connections). `npm run test:supabase` = api tests on a SEPARATE Supabase TEST project (address in
+  data/supabase-test.txt): refused if it is the school's project (same ref as data/supabase.txt); a project with data is
+  emptied only if marked app_settings test_project = yes (set by the first run). Tests change data only via srv.sql()
+  (SQLite or Supabase; on Supabase it sends a NOTIFY so the server forgets its answers).
+
 ## Restart detection
 - `server/selfcheck.js`: if any file under server/ is newer than the running process, `/api/auth/status` returns
   `restartNeeded: true` and the UI shows a yellow "The app was updated, please restart" banner. Unknown API routes return a
   plain-English "please restart the app" message. (The user often refreshes the browser without restarting the server.)
 
 ## Testing tips
-- `npm test` runs everything (about 5 s): test/unit.test.js (times, dates, SQL translator, guessTime),
+- `npm test` runs everything (about 20 s; screens.test.js needs a current `npm run build`): test/unit.test.js (times, dates, SQL translator, guessTime),
   test/migrations.test.js (SQLite and PG migrations give the same tables/columns, RLS on every PG table, numbering),
   test/api.test.js (starts server/index.js on a temp MECH_DATA_DIR, random port, MECH_PG_URL removed; whole flow with
   made-up names). Add a test for every new rule. NEVER real names in tests (public repo).

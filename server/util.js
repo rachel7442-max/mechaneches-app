@@ -58,6 +58,7 @@ export function parseDay(v) {
 export function normalizeTime(v) {
   let h, m, ampm = null;
   if (v instanceof Date) {
+    if (Number.isNaN(v.getTime())) return null; // a broken date cell
     h = v.getUTCHours(); m = v.getUTCMinutes();
     if (v.getUTCSeconds() >= 30) m += 1;
   } else if (typeof v === 'number') {

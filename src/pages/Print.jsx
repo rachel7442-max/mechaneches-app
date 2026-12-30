@@ -162,7 +162,7 @@ function Passes({ data, opts, paper }) {
             <div key={m.id} className={`pass pass-${perPage}`}>
               <div className="pass-top"><span>Date: {passDate(m.date)}</span><SchoolLogo kind="print" className="pass-logo" /><strong>{m.className}</strong></div>
               <p>Dear <span className="pass-name">{m.studentName}</span>,</p>
-              <p>You have a meeting with {m.mechanechesName} in {m.roomName || 'the office'} at {shortTime(m.time)}.</p>
+              <p>You have a meeting with {m.mechanechesName} in {m.roomName || 'the office'}{m.time ? ` at ${shortTime(m.time)}` : ''}.</p>
               <p>Please show the pass to the teacher as you leave the classroom.</p>
               <p>(If the door is closed please knock.)</p>
             </div>

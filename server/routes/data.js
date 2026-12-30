@@ -37,6 +37,12 @@ function newClassOnComingMeetings(studentId, cls) {
     WHERE student_id = ? AND status = 'scheduled' AND meeting_date >= ? AND class_name <> ?`, cls, studentId, today(), cls);
 }
 
+// A new name reaches the meetings still to come (passes, notice board); past / marked meetings keep the old one.
+const COMING = `status = 'scheduled' AND meeting_date >= ?`;
+function newNameOnComingMeetings(column, value, where, id) {
+  run(`UPDATE meetings SET ${column} = ?, updated_at = datetime('now') WHERE ${where} = ? AND ${COMING} AND ${column} <> ?`, value, id, today(), value);
+}
+
 function studentFields(body) {
   return [
     requireText(body.firstName, 'First name'), requireText(body.lastName, 'Last name'),
@@ -80,6 +86,7 @@ export default function register(r) {
       run(`UPDATE students SET first_name = ?, last_name = ?, class_name = ?, mechaneches_id = ?, additional_info = ?, active = ?,
         updated_at = datetime('now') WHERE id = ?`, ...f, id);
       newClassOnComingMeetings(id, f[2]);
+      newNameOnComingMeetings('student_name', `${f[0]} ${f[1]}`, 'student_id', id);
     });
     return { student: get(STUDENT_SELECT + ' WHERE s.id = ?', id) };
   });
@@ -211,8 +218,11 @@ export default function register(r) {
     if (!get('SELECT id FROM mechanchos WHERE id = ?', id)) throw notFound('Mechaneches not found.');
     const f = mechFields(body);
     if (get('SELECT id FROM mechanchos WHERE short_name = ? COLLATE NOCASE AND id <> ?', f[0], id)) throw bad(`Another Mechaneches already has the last name "${f[0]}".`);
-    run(`UPDATE mechanchos SET short_name = ?, display_name = ?, phone = ?, email = ?, notes = ?, active = ?, title = ?, first_initial = ?,
-      updated_at = datetime('now') WHERE id = ?`, ...f, id);
+    transaction(() => {
+      run(`UPDATE mechanchos SET short_name = ?, display_name = ?, phone = ?, email = ?, notes = ?, active = ?, title = ?, first_initial = ?,
+        updated_at = datetime('now') WHERE id = ?`, ...f, id);
+      newNameOnComingMeetings('mechaneches_name', f[1], 'mechaneches_id', id);
+    });
     return { mechaneches: get(MECH_SELECT + ' WHERE m.id = ?', id) };
   });
 
@@ -232,8 +242,11 @@ export default function register(r) {
     if (!get('SELECT id FROM rooms WHERE id = ?', id)) throw notFound('Room not found.');
     const name = requireText(body.name, 'Room name');
     if (get('SELECT id FROM rooms WHERE name = ? COLLATE NOCASE AND id <> ?', name, id)) throw bad(`Another room is already called "${name}".`);
-    run(`UPDATE rooms SET name = ?, restrictions = ?, active = ?, updated_at = datetime('now') WHERE id = ?`,
-      name, String(body.restrictions ?? '').trim(), toBool(body.active ?? 1), id);
+    transaction(() => {
+      run(`UPDATE rooms SET name = ?, restrictions = ?, active = ?, updated_at = datetime('now') WHERE id = ?`,
+        name, String(body.restrictions ?? '').trim(), toBool(body.active ?? 1), id);
+      newNameOnComingMeetings('room_name', name, 'room_id', id);
+    });
     return { room: get(ROOM_SELECT + ' WHERE r.id = ?', id) };
   });
 }

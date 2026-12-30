@@ -2,8 +2,8 @@
 // Only the handful of SQLite-isms the app actually uses are translated (see CLAUDE.md "Supabase").
 
 // Tables whose INSERTs should give back the new row's id (like SQLite's lastInsertRowid).
-const ID_TABLES = new Set(['users', 'mechanchos', 'students', 'rooms', 'availability_templates', 'template_slots', 'weeks',
-  'week_slots', 'meetings', 'school_years', 'week_publications', 'notes', 'year_archives', 'change_log']);
+export const ID_TABLES = new Set(['users', 'mechanchos', 'students', 'rooms', 'availability_templates', 'template_slots', 'weeks',
+  'week_slots', 'meetings', 'school_years', 'week_publications', 'notes', 'year_archives', 'change_log', 'requests']);
 
 const pad = n => String(n).padStart(2, '0');
 const utcNow = () => new Date().toISOString().slice(0, 19).replace('T', ' ');           // = SQLite datetime('now')

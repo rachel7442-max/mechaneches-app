@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import ExcelJS from 'exceljs';
-import { startServer } from './helpers.js';
+import { startServer, TEST_PG_URL } from './helpers.js';
 import { today, sundayOf, addDays } from '../server/dates.js';
 
 let srv, api;
@@ -271,9 +271,7 @@ test('requests: a girl for another Mechaneches, on her list until the meeting ha
   const start = addDays(PAST_WEEK, -28);
   const w = ok(await api.post('/api/weeks', { weekStart: start, templateId: ids.t }), 'week').weekId;
   const slot = ok(await api.get(`/api/weeks/${w}`), 'week').slots.find(x => x.mechanechesId === ids.mA);
-  const db = new DatabaseSync(path.join(srv.dataDir, 'mechaneches.db'));
-  db.prepare('UPDATE requests SET request_date = ? WHERE id = ?').run(addDays(start, -1), q.id); // made before that week
-  db.close();
+  await srv.sql('UPDATE requests SET request_date = ? WHERE id = ?', addDays(start, -1), q.id); // made before that week
   const m = ok(await api.post('/api/meetings', { slotId: slot.id, studentId: ids.s4 }), 'book without a question').meeting;
   assert.equal(m.isRequest, 1);
   assert.equal(ok(await api.get('/api/requests?status=open'), 'open').requests.filter(x => x.id === q.id).length, 1, 'booked: still on her list');
@@ -311,10 +309,8 @@ test('payroll: first to last meeting + 15 minutes; a day with no times = hours u
   assert.equal(one.minutes, 30, JSON.stringify(one).slice(0, 400));
 
   // a meeting without a time (as from an old Excel) gives "hours unknown", not 15 minutes from midnight
-  const db = new DatabaseSync(path.join(srv.dataDir, 'mechaneches.db'));
-  db.prepare(`INSERT INTO meetings (week_id, student_id, student_name, class_name, mechaneches_id, mechaneches_name, meeting_date, start_time, status, source)
-    VALUES (?, ?, 'Dora Delta', '9B', ?, 'Testtwo', ?, '', 'completed', 'import')`).run(ids.wPast, ids.s4, ids.mB, addDays(PAST_WEEK, 3));
-  db.close();
+  await srv.sql(`INSERT INTO meetings (week_id, student_id, student_name, class_name, mechaneches_id, mechaneches_name, meeting_date, start_time, status, source)
+    VALUES (?, ?, 'Dora Delta', '9B', ?, 'Testtwo', ?, '', 'completed', 'import')`, ids.wPast, ids.s4, ids.mB, addDays(PAST_WEEK, 3));
   p = ok(await api.get(`/api/reports/payroll?${q}`), 'payroll');
   const two = p.people.find(x => /Testtwo/.test(x.name));
   assert.equal(two.daysNoTimes, 1, JSON.stringify(two).slice(0, 400));
@@ -347,9 +343,66 @@ test('administration report: her girls with their meetings, other girls with who
   const oldMech = b.people.find(p => p.id === ids.mA), newMech = b.people.find(p => p.id === ids.mB);
   assert.equal(oldMech.girls.find(g => g.id === moved.id)?.before, true, 'still under her old Mechaneches (earlier)');
   assert.ok(!oldMech.others.some(g => g.id === moved.id), 'not an "other girl" of her old Mechaneches');
-  assert.ok(newMech.girls.some(g => g.id === moved.id));
+  const row = newMech.girls.find(g => g.id === moved.id);
+  assert.ok(row && !row.before);
+  assert.ok(row.old.length >= 1 && row.old.every(m => m.old && m.other && m.otherName === 'Mrs. Testone'), 'earlier semester: marked, with who met her');
+  assert.ok(!row.meetings.some(m => row.old.some(o => o.id === m.id)), 'not also among her meetings with the new Mechaneches');
+  assert.equal(row.completed, 0, 'earlier meetings are not counted for the new Mechaneches');
+  assert.equal(oldMech.girls.find(g => g.id === moved.id).nowWith, 'Mrs. Testtwo');
   assert.equal(newMech.ownSummary.withOthers, before, 'her old meetings are not "with another Mechaneches"');
   ok(await api.post('/api/students/classes', { changes: [{ id: moved.id, mechanechesId: ids.mA }] }), 'move her back');
+});
+
+test('review fixes: renames reach coming meetings, inactive Mechanchos, moves, change history, template doubles', async () => {
+  // a template can't hold the same Mechaneches twice at the same day + time
+  const twice = await api.post(`/api/templates/${ids.t}/slots`, { day: 0, period: '1', time: '9:15', mechanechesId: ids.mA, roomId: ids.r2 });
+  assert.equal(twice.status, 400, 'Testone already has Sunday 9:15');
+  assert.match(twice.body.error, /already has a slot at 9:15 AM on Sunday/);
+
+  // a deactivated Mechaneches gets no slots in a new week
+  const four = ok(await api.post('/api/mechanchos', { shortName: 'Testfour', displayName: 'Mrs. Testfour' }), 'mech').mechaneches;
+  const fourSlot = ok(await api.post(`/api/templates/${ids.t}/slots`, { day: 3, period: '1', time: '9:15', mechanechesId: four.id, roomId: ids.r1 }), 'slot').slot;
+  ok(await api.put(`/api/mechanchos/${four.id}`, { shortName: 'Testfour', title: 'Mrs.', active: false }), 'deactivate');
+  const start = addDays(FUTURE_WEEK, 7);
+  const wId = ok(await api.post('/api/weeks', { weekStart: start, templateId: ids.t }), 'week').weekId;
+  let w = ok(await api.get(`/api/weeks/${wId}`), 'week');
+  assert.ok(!w.slots.some(x => x.mechanechesId === four.id), 'no slot for the deactivated Mechaneches');
+  ok(await api.del(`/api/slots/${fourSlot.id}`), 'remove her slot');
+  ok(await api.del(`/api/mechanchos/${four.id}`), 'delete her');
+
+  // renaming a girl / Mechaneches / room reaches her coming meetings, not the ones that happened
+  const slot = w.slots.find(x => x.day === 0 && x.time === '09:15');
+  const coming = ok(await api.post('/api/meetings', { slotId: slot.id, studentId: ids.s2, force: true }), 'book').meeting;
+  ok(await api.put(`/api/students/${ids.s2}`, { firstName: 'Beatrix', lastName: 'Beta', className: '9A', mechanechesId: ids.mA }), 'rename girl');
+  ok(await api.put(`/api/mechanchos/${ids.mA}`, { shortName: 'Testone', title: 'Dr.' }), 'rename Mechaneches');
+  ok(await api.put(`/api/rooms/${ids.r1}`, { name: 'Test Room 1b' }), 'rename room');
+  let m = ok(await api.get(`/api/weeks/${wId}`), 'week').meetings.find(x => x.id === coming.id);
+  assert.deepEqual([m.studentName, m.mechanechesName, m.roomName], ['Beatrix Beta', 'Dr. Testone', 'Test Room 1b']);
+  const past = ok(await api.get(`/api/weeks/${ids.wPast}`), 'past').meetings.find(x => x.id === ids.m1);
+  assert.equal(past.mechanechesName, 'Mrs. Testone', 'a meeting that happened keeps the old name');
+  ok(await api.put(`/api/students/${ids.s2}`, { firstName: 'Bea', lastName: 'Beta', className: '9A', mechanechesId: ids.mA }), 'name back');
+  ok(await api.put(`/api/mechanchos/${ids.mA}`, { shortName: 'Testone', title: 'Mrs.' }), 'name back');
+  ok(await api.put(`/api/rooms/${ids.r1}`, { name: 'Test Room 1' }), 'name back');
+
+  // change history: a booked slot's time changed on Availability, finalize and back to draft
+  ok(await api.put(`/api/week-slots/${slot.id}`, { day: 0, period: '1', time: '9:40', mechanechesId: ids.mA, roomId: ids.r1 }), 'slot time');
+  ok(await api.put(`/api/weeks/${wId}`, { status: 'finalized' }), 'finalize');
+  ok(await api.put(`/api/weeks/${wId}`, { status: 'draft' }), 'back to draft');
+  const actions = ok(await api.get(`/api/weeks/${wId}/changes`), 'changes').changes.map(c => c.action);
+  for (const a of ['Slot changed', 'Finalized', 'Back to draft']) assert.ok(actions.includes(a), `${a} in ${actions}`);
+  ok(await api.del(`/api/meetings/${coming.id}`), 'unbook');
+  ok(await api.del(`/api/weeks/${wId}`), 'delete the week');
+
+  // moving a meeting that was marked Completed: it is Scheduled again at the new time
+  const pw = ok(await api.get(`/api/weeks/${ids.wPast}`), 'past');
+  const booked = new Set(pw.meetings.map(x => x.slotId));
+  const open = pw.slots.find(x => !booked.has(x.id) && !x.isRemoved && x.mechanechesId === ids.mA);
+  assert.ok(open, 'an open slot of Testone');
+  ok(await api.put(`/api/meetings/${ids.m1}`, { slotId: open.id, lastMinute: true, force: true }), 'move');
+  m = ok(await api.get(`/api/weeks/${ids.wPast}`), 'past').meetings.find(x => x.id === ids.m1);
+  assert.deepEqual([m.status, m.actualDate], ['scheduled', null]);
+  ok(await api.put(`/api/meetings/${ids.m1}`, { slotId: ids.slotSun1, lastMinute: true, force: true }), 'move back');
+  ok(await api.post(`/api/meetings/${ids.m1}/status`, { status: 'completed', actualDate: PAST_WEEK }), 'completed again');
 });
 
 test('Excel: export everything, import it back = no changes', async () => {
@@ -382,9 +435,9 @@ test('backups: made on demand, without logins', async () => {
 
 test('system health', async () => {
   let h = ok(await api.get('/api/health'), 'health');
-  assert.equal(h.backend, 'sqlite');
+  assert.equal(h.backend, TEST_PG_URL ? 'supabase' : 'sqlite');
   assert.equal(h.dbOk, true);
-  assert.equal(h.live, null, 'live updates only matter with Supabase');
+  if (!TEST_PG_URL) assert.equal(h.live, null, 'live updates only matter with Supabase');
   assert.ok(h.lastBackup, 'has a backup');
   assert.equal(h.problems.count, 0);
   // a recent problem is counted, an old one (8 days ago) is not
@@ -402,27 +455,33 @@ test('system health', async () => {
   // the automatic data check: all correct, the startup backup was opened and is complete; a broken girl is noticed
   assert.deepEqual(h.dataCheck.problems, []);
   assert.equal(h.dataCheck.backup?.ok, true, JSON.stringify(h.dataCheck));
-  const db = new DatabaseSync(path.join(srv.dataDir, 'mechaneches.db'));
-  db.prepare("UPDATE students SET last_name = ' ' WHERE id = ?").run(ids.s4);
+  await srv.sql("UPDATE students SET last_name = ' ' WHERE id = ?", ids.s4);
   h = ok(await api.get('/api/health'), 'health');
   assert.deepEqual(h.dataCheck.problems, [{ key: 'noname', what: 'girl without a first or last name', count: 1 }]);
   assert.match(ok(await api.get('/api/dashboard'), 'dash').dataWarning, /1 girl without a first or last name/);
   const det = ok(await api.get('/api/data-check'), 'details').problems[0];
   assert.deepEqual([det.key, det.fix, det.items[0].id, det.items[0].link], ['noname', null, ids.s4, `#/students?edit=${ids.s4}`]);
-  db.prepare("UPDATE students SET last_name = 'Delta' WHERE id = ?").run(ids.s4);
+  await srv.sql("UPDATE students SET last_name = 'Delta' WHERE id = ?", ids.s4);
   // the same girl twice: "Delete this copy" removes only the copy WITHOUT meetings, never both
-  const copy = Number(db.prepare("INSERT INTO students (first_name, last_name, class_name, mechaneches_id) VALUES ('Dora', 'Delta', '9B', ?)").run(ids.mB).lastInsertRowid);
+  const copy = (await srv.sql("INSERT INTO students (first_name, last_name, class_name, mechaneches_id) VALUES ('Dora', 'Delta', '9B', ?)", ids.mB)).id;
   const dbl = ok(await api.get('/api/data-check'), 'details').problems.find(p => p.key === 'double');
   assert.deepEqual(dbl.items.map(i => i.id).sort((a, b) => a - b), [ids.s4, copy]);
   const fixed = ok(await api.post('/api/data-check/fix', { key: 'double', ids: [ids.s4, copy] }), 'fix');
   assert.equal(fixed.fixed, 1);
   assert.deepEqual(fixed.problems, []);
-  assert.ok(db.prepare('SELECT id FROM students WHERE id = ?').get(ids.s4), 'the one with meetings stays');
-  assert.equal(db.prepare('SELECT id FROM students WHERE id = ?').get(copy), undefined);
+  assert.equal((await srv.sql('SELECT id FROM students WHERE id = ?', ids.s4)).rows.length, 1, 'the one with meetings stays');
+  assert.equal((await srv.sql('SELECT id FROM students WHERE id = ?', copy)).rows.length, 0);
   assert.ok(fs.readdirSync(path.join(srv.dataDir, 'backups')).some(f => f.includes('-fix')), 'backup before a fix');
   assert.equal((await api.post('/api/data-check/fix', { key: 'noname', ids: [ids.s1] })).status, 400, 'no automatic fix for a missing name');
-  db.close();
   assert.deepEqual(ok(await api.get('/api/health'), 'health').dataCheck.problems, []);
+});
+
+test('screen errors are written to the server log and counted in System health', async () => {
+  const before = ok(await api.get('/api/health'), 'health').problems.count;
+  ok(await api.post('/api/client-error', { message: 'TypeError: x is undefined\nsecond line', where: 'app.js:1', screen: '#/notes' }), 'report');
+  const h = ok(await api.get('/api/health'), 'health');
+  assert.equal(h.problems.count, before + 1);
+  assert.match(h.problems.recent[0].text, /^Screen error \(.*\): TypeError: x is undefined second line \| app\.js:1 \| #\/notes/);
 });
 
 test('new school year: download first, then old weeks and missing girls are removed', async () => {

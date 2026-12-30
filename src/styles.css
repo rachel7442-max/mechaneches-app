@@ -737,6 +737,11 @@ th { font-weight: 600; }
 .admin-table th:nth-child(1) { width: 230px; } .admin-table th:nth-child(2) { width: 70px; } .admin-table th:nth-child(3) { width: 150px; }
 .admin-table td { padding-top: 7px; padding-bottom: 7px; }
 .admin-table .nowrap { white-space: nowrap; }
+.td-old { color: #667085; background: #f2f4f7; border-color: #d0d5dd; border-style: dotted; }
+.td-old .td-who { color: #475467; }
+.td-old-rs { text-decoration: line-through; }
+.old-split { display: inline-block; width: 2px; align-self: stretch; background: #98a2b3; margin: 0 4px; border-radius: 1px; }
+.admin-earlier td { background: #fafbfc; }
 .admin-sum { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 16px 12px; color: var(--text-2, #475467); background: #f8fafc; border-top: 1px solid var(--border, #dde3ea); }
 .admin-card .admin-table + .empty + .admin-sum, .admin-card .admin-sum + .admin-table { border-top: 1px solid var(--border, #dde3ea); }
 @media print {

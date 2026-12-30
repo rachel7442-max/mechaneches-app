@@ -113,8 +113,14 @@ function Admin({ url }) {
         <table className="admin-table">
           <thead><tr><th>Her girls</th><th>Class</th><th>Held</th><th>Meetings</th></tr></thead>
           <tbody>{p.girls.map(g => (
-            <tr key={g.id}><td className="nowrap">{g.name}{g.before && <span className="muted" title="Was hers before the new semester"> (earlier)</span>}</td><td>{g.className}</td><td>{g.completed}</td>
-              <td><div className="tr-dates">{g.meetings.map(m => <TrackerDate key={m.id} m={m} today={data.today} />)}</div></td></tr>
+            <tr key={g.id} className={g.before ? 'admin-earlier' : ''}>
+              <td className="nowrap">{g.name}{g.before && <div className="muted small-text">Earlier semester{g.nowWith ? ` · now ${g.nowWith}` : ''}</div>}</td>
+              <td>{g.className}</td><td>{g.completed}</td>
+              <td><div className="tr-dates">
+                {g.old.map(m => <OldDate key={m.id} m={m} />)}
+                {g.old.length > 0 && <span className="old-split" title="Before: earlier semester · after: this Mechaneches" />}
+                {g.meetings.map(m => <TrackerDate key={m.id} m={m} today={data.today} />)}
+              </div></td></tr>
           ))}</tbody>
         </table>
         {!p.girls.length && <div className="empty">No girls.</div>}
@@ -151,6 +157,13 @@ function Admin({ url }) {
   });
 }
 
+/** A meeting from an earlier semester (she belonged to another Mechaneches then): grey, with who met her. */
+function OldDate({ m }) {
+  const rs = m.status === 'rs' || m.status === 'rsa';
+  const what = m.status === 'completed' ? 'happened' : rs ? "didn't happen" : 'not marked';
+  return <span className={`td td-old${rs ? ' td-old-rs' : ''}`} title={`Earlier semester · with ${m.otherName || '?'} · ${what}`}>{shortDate(m.date)} <span className="td-who">{m.other}</span></span>;
+}
+
 const dur = n => (n < 60 ? `${n} min` : `${Math.floor(n / 60)} h${n % 60 ? ` ${n % 60} min` : ''}`);
 
 function Payroll({ url }) {
@@ -173,7 +186,7 @@ function Payroll({ url }) {
                 <td className="nowrap">{DAYS_SHORT[dayOf(d.date)]} {shortDate(d.date)}</td>
                 <td className="nowrap">{d.start ? `${formatTime(d.start)} – ${formatTime(d.end)}` : ''}</td>
                 <td className="nowrap">{d.absent ? <span className="pay-absent">Didn't come</span> : d.noTimes ? <span className="muted" title="These meetings have no time (imported from Excel)">Hours unknown</span> : dur(d.minutes)}</td>
-                <td>{d.meetings.map(m => <PayMeeting key={m.id} m={m} />)}</td>
+                <td>{d.meetings.map(m => <PayMeeting key={`${m.id}:${m.note || ''}`} m={m} />)}</td>
               </tr>
             ))}</tbody>
           </table>

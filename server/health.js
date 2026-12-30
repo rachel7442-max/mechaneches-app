@@ -7,7 +7,7 @@ import { listBackups } from './backup.js';
 import { checkData, lastDataCheck } from './datacheck.js';
 import { DATA_DIR, LOG_DIR } from './paths.js';
 
-const PROBLEM = /\b(ERROR|CRASH|FAILED|STOPPED|Server error|Database not ready|not connected)\b/;
+const PROBLEM = /\b(ERROR|CRASH|FAILED|STOPPED|Server error|Screen error|Database not ready|not connected)\b/;
 const DAYS = 7;
 
 /** When a log line was written: "[2026-12-21 15:04:05] …", "2026-12-21T13:04:05Z STOPPED …", or the old "[12/21/2026, 3:04:05 PM] …". */

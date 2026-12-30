@@ -106,6 +106,7 @@ export function adminReport(query) {
     FROM meetings m LEFT JOIN mechanchos me ON me.id = m.mechaneches_id
     WHERE ${EFFECTIVE} BETWEEN ? AND ? AND NOT (m.status IN ('rs', 'rsa') AND m.week_slot_id IS NULL AND m.source = 'app')
     ORDER BY date, m.start_time, m.id`, from, to);
+  const mechName = new Map(all('SELECT id, display_name AS name FROM mechanchos ORDER BY id').map(x => [x.id, x.name]));
   const requests = all(`SELECT student_id AS sid, mechaneches_id AS mid, by_girl AS byGirl, by_mechaneches AS byMech
     FROM requests ORDER BY request_date, id`);
   const reqOf = new Map(); // "girl:mech" -> who asked
@@ -143,11 +144,16 @@ export function adminReport(query) {
   const people = mechs.map(me => {
     const former = new Set(meetings.filter(m => m.sid != null && wasHers(m, me.id)).map(m => m.sid));
     const own = girls.filter(g => g.mid === me.id || former.has(g.id)).map(g => {
-      const now = g.mid === me.id;
-      // her girl now: all her meetings; a girl who was hers before: only the meetings from when she was hers
-      const list = (bySid.get(g.id) || []).filter(m => now || wasHers(m, me.id));
-      return { id: g.id, name: `${g.last}, ${g.first}`, className: g.cls, ...(now ? {} : { before: true }),
-        meetings: list.map(m => view(m, me.id)), completed: list.filter(m => m.status === 'completed').length, list };
+      const isNow = g.mid === me.id;
+      const mine = bySid.get(g.id) || [];
+      // her girl now: meetings booked while she belonged to ANOTHER Mechaneches (an earlier semester) are shown apart,
+      // marked with who met her, and not counted for this Mechaneches. A girl who was hers before: only the meetings from then.
+      const isOld = m => isNow && m.aid != null && m.aid !== me.id;
+      const list = mine.filter(m => (isNow ? !isOld(m) : wasHers(m, me.id)));
+      const old = mine.filter(isOld).map(m => ({ ...view(m, me.id), old: true, other: initials(m), otherName: m.display || m.mname }));
+      const nowWith = !isNow && g.mid ? mechName.get(g.mid) || '' : '';
+      return { id: g.id, name: `${g.last}, ${g.first}`, className: g.cls, ...(isNow ? {} : { before: true, nowWith }),
+        old, meetings: list.map(m => view(m, me.id)), completed: list.filter(m => m.status === 'completed').length, list };
     });
     const ownIds = new Set(own.map(g => g.id));
     const others = new Map();
@@ -170,7 +176,7 @@ export function adminReport(query) {
       id: me.id, name: me.name, active: !!me.active, girls: own, others: otherList,
       ownSummary: { girls: own.length, ...ownCounts,
         average: own.length ? Math.round(ownCounts.completed / own.length * 10) / 10 : 0,
-        withOthers: ownMeetings.filter(m => m.status === 'completed' && m.mid !== me.id && (m.isRequest || m.mid !== m.aid)).length,
+        withOthers: ownMeetings.filter(m => m.status === 'completed' && m.mid !== me.id).length,
         neverMet: own.filter(g => !g.completed).length },
       otherSummary: { girls: otherList.length, ...counts(otherList.flatMap(g => g.meetings)),
         requested: otherList.filter(g => g.requestedBy).length },
@@ -225,7 +231,8 @@ export default function register(r) {
     const rows = [];
     for (const p of a.people) {
       const s = p.ownSummary, o = p.otherSummary;
-      for (const g of p.girls) rows.push({ mech: p.name, kind: 'Her girl', name: g.name, cls: g.className, req: '', n: g.completed, dates: g.meetings.map(text).join(', ') });
+      for (const g of p.girls) rows.push({ mech: p.name, kind: g.before ? 'Earlier' : 'Her girl', name: g.name + (g.nowWith ? ` (now ${g.nowWith})` : ''), cls: g.className, req: '', n: g.completed,
+        dates: [g.old.length ? `Earlier semester: ${g.old.map(text).join(', ')} |` : '', g.meetings.map(text).join(', ')].filter(Boolean).join(' ') });
       for (const g of p.others) rows.push({ mech: p.name, kind: 'Other girl', name: g.name, cls: g.className, req: g.requestedBy ? `By ${g.requestedBy}` : '', n: g.meetings.filter(m => m.status === 'completed').length, dates: g.meetings.map(text).join(', ') });
       rows.push({ mech: p.name, kind: 'Total', name: `${p.total.completed} meetings held, ${s.girls} girls, average ${s.average}, ${p.total.rs} RS (${p.total.girlAbsent} girl absent, ${p.total.mechAbsent} Mechaneches absent), ${s.neverMet} never met, ${o.girls} other girls` });
     }

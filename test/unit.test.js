@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeTime, formatTime, parseDay, stripTitle, intOrNull, nameKey, titleOf, printedName } from '../server/util.js';
 import { isIsoDate, addDays, sundayOf, daysBetween, dayOfWeek, parseMonthDay, nearestDate } from '../server/dates.js';
-import { toPg } from '../server/pg-translate.js';
+import { toPg, ID_TABLES } from '../server/pg-translate.js';
+import fs from 'node:fs';
+import path from 'node:path';
 import { guessTime, shortTime, nextSlotFor } from '../src/api.js';
 
 test('times: hours 1-6 without AM/PM are afternoon', () => {
@@ -122,4 +124,17 @@ test('availability "+": next slot for that Mechaneches, same room, next time of 
   assert.equal(nextSlotFor(slots, slots[8]).time, '13:40', 'afternoon, no known next time: +15 minutes');
   assert.equal(nextSlotFor([s(1, 0, '', '11:00', 4)], s(1, 0, '', '11:00', 4)).time, '11:15', 'no period: +15 minutes');
   assert.equal(nextSlotFor([s(1, 0, '', '23:50', 4)], s(1, 0, '', '23:50', 4)).time, '', 'never past midnight');
+});
+
+test('Supabase: every table with a number id gives the new id back (like SQLite lastInsertRowid)', () => {
+  const dir = path.join(import.meta.dirname, '..', 'server', 'migrations');
+  const sql = fs.readdirSync(dir).filter(f => f.endsWith('.sql')).map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
+  const tables = [...sql.matchAll(/CREATE TABLE (\w+) \(([\s\S]*?)\n\);/g)]
+    .filter(m => /^\s*id\s+INTEGER PRIMARY KEY/m.test(m[2]) && !m[1].endsWith('_new')).map(m => m[1]);
+  assert.ok(tables.length > 10);
+  assert.deepEqual(tables.filter(t => !ID_TABLES.has(t)), []);
+});
+
+test('Excel: a broken date cell is read as empty, not a crash', () => {
+  assert.equal(normalizeTime(new Date(NaN)), null);
 });

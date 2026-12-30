@@ -36,6 +36,12 @@ export function logChange(user, action, meeting, details = '') {
   meeting.meeting_date || null, meeting.start_time || null, meeting.mechaneches_name || '', details);
 }
 
+/** Something done to the whole week (finalized, printed, back to draft): no girl / meeting. */
+export function logWeek(user, action, weekId, details = '') {
+  run(`INSERT INTO change_log (user_name, action, week_id, details) VALUES (?, ?, ?, ?)`,
+    user?.displayName || user?.username || '', action, Number(weekId), details);
+}
+
 /** Run a change to one meeting and log it: before/after snapshots give the details. fn may return a new meeting id. */
 export function tracked(user, action, meetingId, fn) {
   const before = snapshot(meetingId);

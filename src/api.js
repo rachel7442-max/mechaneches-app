@@ -173,3 +173,39 @@ export const shortRoom = name => String(name || '').replace(/^mechaneches\s+/i, 
 
 /** '2026-11-25' -> 'Wednesday- Nov 25th' (short form for the day headings on screen, always fits on one line) */
 export const sheetDayShort = s => `${DAYS[d0(s).getUTCDay()]}- ${MONTHS[+s.slice(5, 7) - 1].slice(0, 3)} ${ordinal(+s.slice(8, 10))}`;
+
+/** Slots that share a room at the same day + time (two Mechanchos in one room). Removed slots don't count. */
+export function roomClashes(slots) {
+  const by = new Map();
+  for (const s of slots || []) {
+    if (s.isRemoved || !s.roomId || !s.time) continue;
+    const k = `${s.day}|${s.time}|${s.roomId}`;
+    if (!by.has(k)) by.set(k, []);
+    by.get(k).push(s);
+  }
+  // one line per day + room + the same people, with all the times
+  const lines = new Map();
+  for (const g of [...by.values()].filter(x => x.length > 1).sort((a, b) => a[0].day - b[0].day || a[0].time.localeCompare(b[0].time))) {
+    const names = [...new Set(g.map(s => s.mechanechesName || '?'))].sort();
+    const k = `${g[0].day}|${g[0].roomId}|${names.join('|')}`;
+    if (!lines.has(k)) lines.set(k, { day: g[0].day, room: g[0].roomName || '', names, times: [] });
+    lines.get(k).times.push(g[0].time);
+  }
+  return [...lines.values()];
+}
+
+/** Send a screen (browser) error to the server log. Not for messages from the server (those are shown already). */
+const sentErrors = new Map();
+export function reportScreenError(error, where = '') {
+  try {
+    if (error?.data) return; // the server answered with an error message: already shown on the screen
+    const message = String(error?.stack || error?.message || error || 'Unknown error').split('\n').slice(0, 3).join(' ');
+    if (/ResizeObserver loop/.test(message)) return; // harmless browser notice
+    const key = message.slice(0, 200), now = Date.now();
+    if (now - (sentErrors.get(key) || 0) < 60000) return; // the same error once a minute is enough
+    sentErrors.set(key, now);
+    fetch('/api/client-error', { method: 'POST', credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'mechaneches', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message, where, screen: window.location.hash.split('?')[0] }) }).catch(() => {});
+  } catch { /* reporting must never break the screen */ }
+}

@@ -75,6 +75,18 @@ reportRoutes(router);
 photoRoutes(router);
 router.get('/api/events', () => {}); // live updates (handled above)
 
+// Errors on the screens (browser) are written to server.log too, so Data -> Backups -> System health shows them.
+// Logged-in only, short text, at most 30 per 10 minutes (a screen stuck in a loop must not fill the log).
+let screenErrors = { since: 0, n: 0 };
+router.post('/api/client-error', ({ body, user }) => {
+  const now = Date.now();
+  if (now - screenErrors.since > 10 * 60 * 1000) screenErrors = { since: now, n: 0 };
+  if (++screenErrors.n > 30) return { ok: true };
+  const one = (v, max) => String(v ?? '').replace(/[\r\n\t]+/g, ' ').slice(0, max);
+  log(`Screen error (${one(user?.username, 40)}): ${one(body.message, 300)} | ${one(body.where, 200)} | ${one(body.screen, 80)}`);
+  return { ok: true };
+});
+
 const server = http.createServer((req, res) => {
   // Nothing a browser sends (e.g. a broken address like "/%") may stop the app: any surprise = an error answer.
   handle(req, res).catch(err => {

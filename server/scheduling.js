@@ -22,11 +22,11 @@ export function requireDraft(week) {
   }
 }
 
-/** Copy one template's slots for one day into a week. */
+/** Copy one template's slots for one day into a week (not the slots of a deactivated Mechaneches). */
 function copyTemplateDay(weekId, templateId, day) {
   return Number(run(`INSERT INTO week_slots (week_id, day_of_week, period, start_time, mechaneches_id, room_id, template_slot_id)
     SELECT ?, day_of_week, period, start_time, mechaneches_id, room_id, id FROM template_slots
-    WHERE template_id = ? AND day_of_week = ? ORDER BY start_time, id`, weekId, templateId, day).changes);
+    WHERE template_id = ? AND day_of_week = ? AND NOT EXISTS (SELECT 1 FROM mechanchos x WHERE x.id = template_slots.mechaneches_id AND x.active = 0) ORDER BY start_time, id`, weekId, templateId, day).changes);
 }
 
 /** Connect meetings that have no slot (e.g. imported from Excel) to the matching week slot (same day, time, Mechaneches). */
@@ -84,7 +84,8 @@ export function loadDay(week, day, templateId, fromDay = day) {
   if (booked) throw bad(`${DAYS[day]} already has ${booked} booked meeting(s). Remove those bookings first, then load the day again.`);
   run('DELETE FROM week_slots WHERE week_id = ? AND day_of_week = ?', week.id, day);
   const n = Number(run(`INSERT INTO week_slots (week_id, day_of_week, period, start_time, mechaneches_id, room_id, template_slot_id)
-    SELECT ?, ?, period, start_time, mechaneches_id, room_id, id FROM template_slots WHERE template_id = ? AND day_of_week = ? ORDER BY start_time, id`,
+    SELECT ?, ?, period, start_time, mechaneches_id, room_id, id FROM template_slots WHERE template_id = ? AND day_of_week = ?
+    AND NOT EXISTS (SELECT 1 FROM mechanchos x WHERE x.id = template_slots.mechaneches_id AND x.active = 0) ORDER BY start_time, id`,
   week.id, day, templateId, fromDay).changes);
   attachMeetings(week.id);
   return n;
@@ -298,7 +299,8 @@ export function moveMeeting(meetingId, slotId, force, lastMinute = false) {
   confirmOrThrow(bookingWarnings(slot, student, { exceptMeetingId: m.id }), force);
   const f = slotFields(slot);
   run(`UPDATE meetings SET week_slot_id = ?, mechaneches_id = ?, mechaneches_name = ?, is_request = ?, room_id = ?, room_name = ?,
-    meeting_date = ?, start_time = ?, period = ?, updated_at = datetime('now') WHERE id = ?`,
+    meeting_date = ?, start_time = ?, period = ?, status = 'scheduled', actual_date = NULL, rs_reason = '', rs_note = '',
+    updated_at = datetime('now') WHERE id = ?`, // a new time = it hasn't happened yet (a Completed / RS mark was for the old time)
   slot.id, f.mechaneches_id, f.mechaneches_name, f.mechaneches_id && f.mechaneches_id !== student.mechaneches_id ? 1 : 0,
   f.room_id, f.room_name, f.meeting_date, f.start_time, f.period, m.id);
 }

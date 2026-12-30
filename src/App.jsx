@@ -18,6 +18,7 @@ import Reports from './pages/Reports.jsx';
 import Icon from './components/Icon.jsx';
 import SchoolLogo from './components/SchoolLogo.jsx';
 import Exports from './pages/Data.jsx';
+import { okToLeave } from './leave.js';
 import DataPage from './pages/DataPage.jsx';
 
 // Pages, in sidebar order. Later stages add Meeting Tracker, Notes, Publishing, Reports.
@@ -122,7 +123,7 @@ export default function App() {
             (on the Mac: the Terminal window; on Windows: the black window) and start it again. On the school server it restarts by itself after UPDATE-APP.</div>
         )}
         {navDepth() > 0 && (
-          <button className="link back-link no-print" onClick={() => history.back()}><Icon name="arrowLeft" size={18} /> Back</button>
+          <button className="link back-link no-print" onClick={() => { if (okToLeave()) history.back(); }}><Icon name="arrowLeft" size={18} /> Back</button>
         )}
         <Page key={route} sub={sub} user={auth.user} />
       </main>

@@ -68,13 +68,15 @@ function StudentPicker({ students, mechanechesId, selected, onSelect, excludeId 
   );
 }
 
-export function LastMinuteForm({ meeting: m, data, students, onClose, onSaved }) {
-  const [action, setAction] = useState(m.slotId ? 'move' : 'teacher');
+export function LastMinuteForm({ meeting: m, data, students, onClose, onSaved, onStatus }) {
+  // A girl marked Reschedule still holds her slot: here it can be freed or given to another girl (she stays Reschedule).
+  const isRs = m.status === 'rs' || m.status === 'rsa';
+  const [action, setAction] = useState(isRs ? 'replace' : m.slotId ? 'move' : 'teacher');
   const [slotId, setSlotId] = useState('');
   const [mechId, setMechId] = useState('');
   const { data: mechData } = useLoad('/api/mechanchos');
   const [studentId, setStudentId] = useState(null);
-  const [form, set] = useForm({ rsReason: '', rsNote: '' });
+  const [form, set] = useForm({ rsReason: isRs ? m.rsReason || '' : '', rsNote: isRs ? m.rsNote || '' : '' });
   const { busy, error, setError, save } = useSaver();
   const booked = new Set(data.meetings.map(x => x.slotId).filter(Boolean));
   const openSlots = data.slots.filter(s => !s.isRemoved && !booked.has(s.id)).sort((a, b) => a.day - b.day || a.time.localeCompare(b.time));
@@ -103,7 +105,10 @@ export function LastMinuteForm({ meeting: m, data, students, onClose, onSaved })
     }
   };
 
-  const options = [
+  const options = isRs ? [
+    ['replace', 'Put a different girl in this slot', `${m.studentName} stays Reschedule`],
+    ['remove', 'Free the slot', `${m.studentName} stays Reschedule`],
+  ] : [
     m.slotId && ['move', 'Move her to another time', 'She still meets this week, at a different time'],
     m.slotId && ['replace', 'Put a different girl in this slot', `${m.studentName} is taken off this week`],
     ['teacher', 'Change the Mechaneches', 'Same time, with someone else'],
@@ -112,7 +117,7 @@ export function LastMinuteForm({ meeting: m, data, students, onClose, onSaved })
 
   return (
     <Modal wide title={`${m.studentName} — ${when} with ${m.mechanechesName}`} onClose={onClose}
-      footer={<div className="right"><button onClick={onClose}>Cancel</button><button className="primary" disabled={busy} onClick={submit}>Save change</button></div>}>
+      footer={<>{isRs && onStatus && <button onClick={onStatus}>Change the status</button>}<div className="right"><button onClick={onClose}>Cancel</button><button className="primary" disabled={busy} onClick={submit}>Save change</button></div></>}>
       <ErrorBox error={error} />
       <div className="status-choice" style={{ gridTemplateColumns: `repeat(${options.length}, 1fr)` }}>
         {options.map(([v, l, h]) => (

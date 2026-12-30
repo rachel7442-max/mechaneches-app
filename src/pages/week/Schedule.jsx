@@ -77,7 +77,7 @@ export function ScheduleTab({ data, onMeeting, onChanged, showFilters = true, ed
               cells: [timeCell(x, `${DAYS[x.day]} – ${x.mech || 'open slot'}`), editing ? <span className="lm-add-text">+ add</span> : <span className="muted">— open —</span>, x.mech, ''],
             } : {
               key: x.key, groupStart,
-              onClick: editing && x.m.status !== 'rs' && x.m.status !== 'rsa' ? () => setLm(x.m) : () => onMeeting(x.m),
+              onClick: editing && (x.m.slotId || (x.m.status !== 'rs' && x.m.status !== 'rsa')) ? () => setLm(x.m) : () => onMeeting(x.m), // RS in edit mode: free her slot / put another girl
               title: x.m.status === 'rs' || x.m.status === 'rsa' ? `RS – ${RS_REASONS[x.m.rsReason] || ''}${x.m.rsNote ? `: ${x.m.rsNote}` : ''}` : editing ? 'Click to move, swap or take her off this week' : 'Click to mark Completed / Reschedule',
               className: x.m.status === 'rs' || x.m.status === 'rsa' ? 'is-rs' : x.m.status === 'completed' ? 'is-done' : '',
               cells: [
@@ -97,7 +97,7 @@ export function ScheduleTab({ data, onMeeting, onChanged, showFilters = true, ed
           <span>{footRight}</span>
         </div>
       )}
-      {lm && <LastMinuteForm meeting={lm} data={data} students={stData?.students || []} onClose={() => setLm(null)} onSaved={lmDone} />}
+      {lm && <LastMinuteForm meeting={lm} data={data} students={stData?.students || []} onClose={() => setLm(null)} onSaved={lmDone} onStatus={() => { const m = lm; setLm(null); onMeeting(m); }} />}
       {newDay !== null && <AddMeetingForm week={week} day={newDay} slots={data.slots} mechanchos={mechData?.mechanchos || []} rooms={roomData?.rooms || []}
         students={stData?.students || []} onClose={() => setNewDay(null)} onSaved={() => { setNewDay(null); lmDone('Meeting added'); }} />}
       {timeEdit && <TimeForm edit={timeEdit} onClose={() => setTimeEdit(null)} onSaved={() => { setTimeEdit(null); lmDone('Time changed'); }} />}

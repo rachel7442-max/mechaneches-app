@@ -3,6 +3,7 @@ import Icon from '../components/Icon.jsx';
 import { RemindersBox } from '../components/Notes.jsx';
 import { PhotoBox } from '../components/Photos.jsx';
 import { todayIso, api, matches, formatTime, shortDate, STATUS, RS_REASONS } from '../api.js';
+import { setLeaveGuard, okToLeave } from '../leave.js';
 import { useLoad, Modal, ErrorBox, Loading, useForm, useSaver, toast } from '../components/ui.jsx';
 
 function hashParam(name) {
@@ -175,14 +176,15 @@ function SemesterForm({ students, classes, mechanchos, onClose, onSaved, inline 
   const unsaved = inline && changes.length > 0 && !busy;
   useEffect(() => {
     if (!unsaved) return;
+    setLeaveGuard(() => confirm('Leave New semester? Your changes will be lost.')); // the Back arrow asks this too
     const onClick = e => {
       const a = e.target.closest?.('a[href^="#"]');
-      if (a && !confirm('Leave New semester? Your changes will be lost.')) { e.preventDefault(); e.stopPropagation(); }
+      if (a && !okToLeave()) { e.preventDefault(); e.stopPropagation(); }
     };
     const onUnload = e => { e.preventDefault(); e.returnValue = ''; };
     document.addEventListener('click', onClick, true);
     window.addEventListener('beforeunload', onUnload);
-    return () => { document.removeEventListener('click', onClick, true); window.removeEventListener('beforeunload', onUnload); };
+    return () => { setLeaveGuard(null); document.removeEventListener('click', onClick, true); window.removeEventListener('beforeunload', onUnload); };
   }, [unsaved]);
   const mechName = id => String(id || '').startsWith('new:') ? String(id).slice(4) : mechanchos.find(m => String(m.id) === String(id))?.shortName || '';
   const girls = [...students].sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName))

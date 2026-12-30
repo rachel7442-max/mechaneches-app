@@ -5,7 +5,7 @@ import { clean, requireTime, intOrNull, DAYS, formatTime } from '../util.js';
 import { isIsoDate, sundayOf, addDays, today } from '../dates.js';
 import { currentYearStart } from '../years.js';
 import { printData, publishWeek } from '../publishing.js';
-import { tracked, weekChanges } from '../changelog.js';
+import { tracked, weekChanges, logWeek } from '../changelog.js';
 import {
   requireWeek, requireWeekWithCounts, requireDraft, openWeek, loadDay, weekSummariesFrom, studentPriorities, attachMeetings,
   SLOT_SELECT, MEETING_SELECT, bookMeeting, moveMeeting, changeStudent, removeMeeting, setMeetingStatus, bumpMeeting, replaceStudent, defaultTemplateId,
@@ -111,12 +111,15 @@ export default function register(r) {
 
   r.get('/api/weeks/:id', ({ params }) => weekDetail(params.id));
 
-  r.put('/api/weeks/:id', ({ params, body }) => {
+  r.put('/api/weeks/:id', ({ params, body, user }) => {
     const week = requireWeek(params.id);
     const status = body.status ?? week.status;
     if (!['draft', 'finalized', 'published'].includes(status)) throw bad('Unknown status.');
-    run("UPDATE weeks SET status = ?, notes = ?, updated_at = datetime('now') WHERE id = ?",
-      status, body.notes === undefined ? week.notes : String(body.notes).trim(), week.id);
+    transaction(() => {
+      run("UPDATE weeks SET status = ?, notes = ?, updated_at = datetime('now') WHERE id = ?",
+        status, body.notes === undefined ? week.notes : String(body.notes).trim(), week.id);
+      if (status !== week.status) logWeek(user, { draft: 'Back to draft', finalized: 'Finalized', published: 'Printed' }[status], week.id);
+    });
     return weekDetail(week.id);
   });
 
@@ -173,11 +176,12 @@ export default function register(r) {
     return weekDetail(week.id);
   });
 
-  r.put('/api/week-slots/:id', ({ params, body }) => {
+  r.put('/api/week-slots/:id', ({ params, body, user }) => {
     const slot = requireWeekSlot(params.id);
     requireDraft({ status: slot.week_status });
     const f = slotBody(body);
-    transaction(() => {
+    const booked = get('SELECT id FROM meetings WHERE week_slot_id = ?', slot.id);
+    transaction(() => tracked(user, 'Slot changed', booked?.id, () => { // her meeting follows the slot: recorded in Changes
       // only refuse when this edit MAKES the clash (an older double can still get e.g. a new room)
       if (f.day !== slot.day_of_week || f.time !== slot.start_time || f.mech !== slot.mechaneches_id) mechTwice(slot.week_id, f, slot.id);
       weekRoomClash(slot.week_id, f, slot.id, body.force);
@@ -197,7 +201,7 @@ export default function register(r) {
       run(`UPDATE week_slots SET day_of_week = ?, period = ?, start_time = ?, mechaneches_id = ?, room_id = ?, template_slot_id = ?,
         is_added = ?, is_changed = ?, updated_at = datetime('now') WHERE id = ?`, f.day, f.period, f.time, f.mech, f.room, tsid, added, changed, slot.id);
       refreshMeetingFromSlot(slot.id, { keepMech: (f.mech ?? null) === (slot.mechaneches_id ?? null) });
-    });
+    }));
     return weekDetail(slot.week_id);
   });
 
@@ -279,7 +283,7 @@ export default function register(r) {
   r.post('/api/weeks/:id/publish', ({ params, user }) => {
     const week = requireWeek(params.id);
     if (!get('SELECT 1 FROM meetings WHERE week_id = ?', week.id)) throw bad('There are no meetings to publish yet.');
-    const version = transaction(() => publishWeek(week, user));
+    const version = transaction(() => { const v = publishWeek(week, user); logWeek(user, 'Printed', week.id, `Notice board, version ${v}`); return v; });
     return { version, ...printData(requireWeek(week.id)) };
   });
 

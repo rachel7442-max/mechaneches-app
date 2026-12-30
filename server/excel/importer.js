@@ -25,7 +25,7 @@ function raw(v) {
 }
 const text = v => {
   const r = raw(v);
-  return r instanceof Date ? r.toISOString() : clean(r);
+  return r instanceof Date ? (Number.isNaN(r.getTime()) ? '' : r.toISOString()) : clean(r); // a broken date cell = empty, not a crash
 };
 const headerKey = v => text(v).toLowerCase().replace(/[^a-z0-9]/g, '');
 

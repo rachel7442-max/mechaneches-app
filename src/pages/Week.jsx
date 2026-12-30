@@ -8,6 +8,7 @@ import { BookingTab } from './week/Booking.jsx';
 import { ScheduleTab, StatusForm } from './week/Schedule.jsx';
 import { PublishTab } from './week/PrintTab.jsx';
 import { ChangesModal } from './week/Changes.jsx';
+import { RoomClashes } from './Templates.jsx';
 
 const TABS = [
   { key: 'availability', label: 'Availability', hint: '' },
@@ -99,6 +100,7 @@ export default function Week({ id }) {
               To change them, click <strong>Back to draft</strong> at the top. (Marking meetings Completed / RS is always possible.)</div>
           )}
 
+          {(currentTab === 'availability' || currentTab === 'booking') && <RoomClashes slots={data.slots} />}
           {currentTab === 'availability' && (
             <AvailabilityTab data={data} locked={locked}
               onEdit={s => setModal({ type: 'slot', slot: s })}

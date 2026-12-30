@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Icon from '../components/Icon.jsx';
-import { api, withConfirm, DAYS, SCHOOL_DAYS, formatTime, shortTime, shortRoom } from '../api.js';
+import { api, withConfirm, DAYS, SCHOOL_DAYS, formatTime, shortTime, shortRoom, roomClashes } from '../api.js';
 import { useLoad, Modal, ErrorBox, Loading, useForm, usePeriodTime, useSaver, toast } from '../components/ui.jsx';
 
 /** Same rule as the server: "1:10" without AM/PM means 1:10 PM (hours 1-6 are afternoon). */
@@ -19,8 +19,10 @@ export default function Templates() {
   const [modal, setModal] = useState(null); // {type: 'slot'|'newTemplate'|'rename'|'copyDay'|'delete', ...}
 
   const templates = list?.templates || [];
+  const justMade = useRef(null); // a new / duplicated template: stay on it while the list reloads (not back to the first one)
   useEffect(() => {
-    if (templates.length && !templates.some(t => t.id === currentId)) setCurrentId(templates[0].id);
+    if (justMade.current && templates.some(t => t.id === justMade.current)) justMade.current = null;
+    if (templates.length && !templates.some(t => t.id === currentId) && (justMade.current === null || currentId !== justMade.current)) setCurrentId(templates[0].id);
   }, [templates, currentId]);
 
   const { data: detail, reload: reloadDetail } = useLoad(currentId ? `/api/templates/${currentId}` : null);
@@ -70,6 +72,7 @@ export default function Templates() {
             </div>
           )}
 
+          {current && <RoomClashes slots={slots} />}
           {current && <WeekGrid template={current} slots={slots}
             onEdit={s => setModal({ type: 'slot', slot: s })}
             onAdd={d => setModal({ type: 'slot', slot: { day: d } })}
@@ -83,7 +86,7 @@ export default function Templates() {
       )}
       {modal?.type === 'newTemplate' && (
         <TemplateForm copyFrom={modal.copyFrom} onClose={() => setModal(null)}
-          onSaved={t => { setModal(null); setCurrentId(t.id); refresh(); }} />
+          onSaved={t => { setModal(null); justMade.current = t.id; setCurrentId(t.id); reloadList(); }} />
       )}
       {modal?.type === 'rename' && (
         <TemplateForm template={modal.template} onClose={() => setModal(null)} onSaved={() => { setModal(null); refresh(); }} />
@@ -96,6 +99,18 @@ export default function Templates() {
         <DeleteTemplate template={modal.template} onClose={() => setModal(null)} onSaved={() => { setModal(null); setCurrentId(null); refresh(); }} />
       )}
     </>
+  );
+}
+
+/** Yellow line when two slots use the same room at the same day + time (also shown on the week page). */
+export function RoomClashes({ slots }) {
+  const list = roomClashes(slots);
+  if (!list.length) return null;
+  return (
+    <div className="warn-box no-print room-clashes">
+      Same room at the same time:{' '}
+      {list.map((c, i) => <span key={i}>{i > 0 && ' · '}{DAYS[c.day].slice(0, 3)} {shortRoom(c.room)} ({c.names.join(', ')}) {c.times.map(formatTime).join(', ')}</span>)}
+    </div>
   );
 }
 
