@@ -48,7 +48,7 @@ export default function Dashboard() {
       )}
 
       {w && !w.slots && w.meetings > 0 && <div className="warn-box"><Icon name="alert" size={18} /> This week's time slots aren't loaded yet. <a href={`#/weeks/${w.id}`}>Load the template</a></div>}
-      <RemindersBox showEmpty title="Notes" defaults={{}}
+      <RemindersBox showEmpty withRequest title="Notes" defaults={{}}
         filter={n => !n.date || (n.date >= data.thisWeekStart && n.date <= addDays(data.thisWeekStart, 6))} />
 
       {ready ? <ThisWeek weekId={w.id} summary={w} /> : (

@@ -6,7 +6,7 @@ import { dayOfWeek } from './dates.js';
 
 const SNAP = `SELECT m.id, m.week_id, m.student_id, m.student_name, m.meeting_date, m.start_time, m.mechaneches_name,
   m.room_name, m.status, m.rs_reason, m.rs_note, m.actual_date, m.week_slot_id FROM meetings m WHERE m.id = ?`;
-const REASONS = { student_absent: 'student absent', mechaneches_absent: 'Mechaneches absent', other: 'other' };
+const REASONS = { student_absent: 'student absent', mechaneches_absent: 'Mechaneches absent', schedule_change: 'schedule change', teacher_overtime: 'teacher overtime', other: 'other' };
 
 export const snapshot = id => (id ? get(SNAP, Number(id)) || null : null);
 

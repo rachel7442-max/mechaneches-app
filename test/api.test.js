@@ -122,6 +122,11 @@ test('weeks: open, booking rules, statuses', async () => {
   assert.equal((await api.post(`/api/meetings/${ids.m3}/status`, { status: 'rs' })).status, 400, 'RS needs a reason');
   const rsa = ok(await api.post(`/api/meetings/${ids.m3}/status`, { status: 'rsa', rsReason: 'student_absent' }), 'rsa').meeting;
   assert.equal(rsa.status, 'rs', 'only Excel-history meetings are RSA');
+  // USER (Jan 2027): two more reasons (SQLite 013 / PG 012 widened the CHECK)
+  for (const r of ['schedule_change', 'teacher_overtime']) {
+    assert.equal(ok(await api.post(`/api/meetings/${ids.m3}/status`, { status: 'rs', rsReason: r }), r).meeting.rsReason, r);
+  }
+  assert.equal((await api.post(`/api/meetings/${ids.m3}/status`, { status: 'rs', rsReason: 'made_up' })).status, 400, 'unknown reason');
   const again = ok(await api.post(`/api/meetings/${ids.m3}/status`, { status: 'rs', rsReason: 'student_absent', rsNote: 'sick' }), 'rs again').meeting;
   assert.equal(again.rsNote, 'sick');
 
@@ -259,7 +264,8 @@ test('change log: who changed what', async () => {
   assert.ok(statuses.some(c => c.details === 'Completed'));
   assert.ok(statuses.some(c => /^RS - student absent/.test(c.details)));
   // saving RSA again with only a note added is recorded; refused changes are not
-  assert.equal(statuses.filter(c => c.details.startsWith('RS')).length, 2);
+  assert.equal(statuses.filter(c => c.details.startsWith('RS')).length, 4, 'RS, schedule change, teacher overtime, RS + note');
+  assert.ok(statuses.some(c => /^RS - teacher overtime/.test(c.details)));
 });
 
 test('requests: a girl for another Mechaneches, on her list until the meeting happened', async () => {
@@ -289,7 +295,23 @@ test('requests: a girl for another Mechaneches, on her list until the meeting ha
   const q2 = ok(await api.post('/api/requests', { studentId: ids.s1, mechanechesId: ids.mB, byMechaneches: true }), 'request').request;
   assert.equal(ok(await api.put(`/api/requests/${q2.id}`, { done: true }), 'done').request.done, 1);
   assert.equal(ok(await api.put(`/api/requests/${q2.id}`, { done: false }), 'open').request.done, 0);
+  // her record / the Mechaneches window: only their requests (USER, Jan 2027)
+  const ofGirl = ok(await api.get(`/api/requests?status=all&studentId=${ids.s1}`), 'girl').requests;
+  assert.ok(ofGirl.length >= 1 && ofGirl.every(x => x.studentId === ids.s1));
+  const ofMech = ok(await api.get(`/api/requests?status=all&mechanechesId=${ids.mA}`), 'mech').requests;
+  assert.ok(ofMech.some(x => x.id === q.id) && ofMech.every(x => x.mechanechesId === ids.mA));
   ok(await api.del(`/api/requests/${q2.id}`), 'delete');
+});
+
+test('Mechaneches Booklet: current girls per Mechaneches, school name kept with the data', async () => {
+  const b = ok(await api.get('/api/booklet'), 'booklet');
+  assert.equal(b.schoolName, '');
+  assert.ok(b.mechanchos.some(m => m.id === ids.mA));
+  const girls = ok(await api.get('/api/students'), 'students').students;
+  assert.equal(b.girls.length, girls.length);
+  for (const g of b.girls) assert.equal(g.mechanechesId, girls.find(x => x.id === g.id).mechanechesId, 'from the current lists');
+  assert.equal(ok(await api.put('/api/booklet/school-name', { name: '  Test School  ' }), 'name').schoolName, 'Test School');
+  assert.equal(ok(await api.get('/api/booklet'), 'again').schoolName, 'Test School');
 });
 
 test('new semester: the Meeting Tracker gets a line from today', async () => {
@@ -330,6 +352,7 @@ test('administration report: her girls with their meetings, other girls with who
   assert.equal(s.girls, one.girls.length);
   assert.equal(s.completed, one.girls.reduce((n, g) => n + g.meetings.filter(m => m.status === 'completed').length, 0));
   assert.equal(s.average, Math.round(s.completed / s.girls * 10) / 10);
+  assert.equal(Object.values(one.total.reasons).reduce((n, x) => n + x, 0), one.total.rs, 'every reschedule has a reason');
   assert.equal(one.total.completed, s.completed - s.withOthers + one.otherSummary.completed, 'held with her = her girls with her + other girls');
   assert.ok(one.total.rs >= 1 && one.total.rs === s.rs - one.girls.reduce((n, g) => n + g.meetings.filter(m => m.other && (m.status === 'rs' || m.status === 'rsa')).length, 0) + one.otherSummary.rs, 'the RSA counts as a reschedule');
   assert.equal(ok(await api.get(`/api/reports/admin?${q}&mechanechesId=${ids.mB}`), 'one Mechaneches').people.length, 1);

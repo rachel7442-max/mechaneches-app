@@ -7,7 +7,7 @@ import { formatTime, stripTitle } from '../util.js';
 import { addSheet } from '../excel/exporter.js';
 
 const STATUS_TEXT = { completed: 'Completed', scheduled: 'Scheduled', rs: 'RS', rsa: 'RSA' };
-const RS_TEXT = { student_absent: 'Student absent', mechaneches_absent: 'Mechaneches absent', other: 'Other' };
+const RS_TEXT = { student_absent: 'Student absent', mechaneches_absent: 'Mechaneches absent', schedule_change: 'Schedule change', teacher_overtime: 'Teacher overtime', other: 'Other' };
 const EFFECTIVE = "COALESCE(CASE WHEN m.status = 'completed' THEN m.actual_date END, m.meeting_date)"; // the date that counts
 
 function range(query) {
@@ -126,13 +126,15 @@ export function adminReport(query) {
     ...(m.mid !== own ? { other: initials(m), otherName: m.display || m.mname } : {}),
   });
   const counts = list => {
-    const c = { meetings: 0, completed: 0, rs: 0, girlAbsent: 0, mechAbsent: 0, otherRs: 0, unmarked: 0, booked: 0 };
+    // reasons: { student_absent: n, … } - only reasons that happened; no reason (imported) counts as 'other'
+    const c = { meetings: 0, completed: 0, rs: 0, reasons: {}, unmarked: 0, booked: 0 };
     for (const m of list) {
       c.meetings++;
       if (m.status === 'completed') c.completed++;
       else if (m.status === 'rs' || m.status === 'rsa') {
         c.rs++;
-        if (m.rsReason === 'student_absent') c.girlAbsent++; else if (m.rsReason === 'mechaneches_absent') c.mechAbsent++; else c.otherRs++;
+        const k = RS_TEXT[m.rsReason] ? m.rsReason : 'other';
+        c.reasons[k] = (c.reasons[k] || 0) + 1;
       } else if (m.date >= now) c.booked++; else c.unmarked++;
     }
     return c;
@@ -234,7 +236,8 @@ export default function register(r) {
       for (const g of p.girls) rows.push({ mech: p.name, kind: g.before ? 'Earlier' : 'Her girl', name: g.name + (g.nowWith ? ` (now ${g.nowWith})` : ''), cls: g.className, req: '', n: g.completed,
         dates: [g.old.length ? `Earlier semester: ${g.old.map(text).join(', ')} |` : '', g.meetings.map(text).join(', ')].filter(Boolean).join(' ') });
       for (const g of p.others) rows.push({ mech: p.name, kind: 'Other girl', name: g.name, cls: g.className, req: g.requestedBy ? `By ${g.requestedBy}` : '', n: g.meetings.filter(m => m.status === 'completed').length, dates: g.meetings.map(text).join(', ') });
-      rows.push({ mech: p.name, kind: 'Total', name: `${p.total.completed} meetings held, ${s.girls} girls, average ${s.average}, ${p.total.rs} RS (${p.total.girlAbsent} girl absent, ${p.total.mechAbsent} Mechaneches absent), ${s.neverMet} never met, ${o.girls} other girls` });
+      const why = Object.entries(p.total.reasons).map(([k, n]) => `${n} ${RS_TEXT[k].toLowerCase()}`).join(', ');
+      rows.push({ mech: p.name, kind: 'Total', name: `${p.total.completed} meetings held, ${s.girls} girls, average ${s.average}, ${p.total.rs} RS${why ? ` (${why})` : ''}, ${s.neverMet} never met, ${o.girls} other girls` });
     }
     const ws = addSheet(wb, 'Administration', [
       { header: 'Mechaneches', key: 'mech', width: 22 }, { header: '', key: 'kind', width: 11 }, { header: 'Name', key: 'name', width: 26 },

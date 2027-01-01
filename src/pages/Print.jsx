@@ -6,7 +6,7 @@ import SheetGrid, { groupRows } from '../components/SheetGrid.jsx';
 import Icon from '../components/Icon.jsx';
 import SchoolLogo from '../components/SchoolLogo.jsx';
 
-const PAPER = { A4: { w: 210, h: 297 }, B4: { w: 250, h: 353 }, Letter: { w: 215.9, h: 279.4 } };
+export const PAPER = { A4: { w: 210, h: 297 }, B4: { w: 250, h: 353 }, Letter: { w: 215.9, h: 279.4 } };
 // USER (Dec 2026): the weekly schedule (board) can also be printed on B4; it keeps its own paper choice.
 const ACTIVE = m => m.status !== 'rs' && m.status !== 'rsa';
 const MON = ['Jan.', 'Feb.', 'Mar.', 'Apr.', 'May', 'June', 'July', 'Aug.', 'Sept.', 'Oct.', 'Nov.', 'Dec.'];
@@ -254,7 +254,6 @@ export function GirlSheets() {
 
   let girls = data.girls.filter(g => (one ? String(g.id) === one : !mech || String(g.mechanechesId) === mech));
   if (sort === 'mech') girls = [...girls].sort((a, b) => (a.mechanechesName || '~').localeCompare(b.mechanechesName || '~') || a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName));
-  const size = PAPER[paper];
   const mechs = (mechData?.mechanchos || []).filter(m => data.girls.some(g => g.mechanechesId === m.id));
 
   return (
@@ -262,7 +261,7 @@ export function GirlSheets() {
       <style>{`@page { size: ${paper === 'A4' ? 'A4' : 'letter'} portrait; margin: 0; }`}</style>
       <div className="print-toolbar no-print">
         {one ? <button onClick={() => window.history.back()}><Icon name="arrowLeft" size={18} /> Back</button>
-          : <a className="btn" href="#/exports"><Icon name="arrowLeft" size={18} /> Back</a>}
+          : <a className="btn" href="#/exports/booklet"><Icon name="arrowLeft" size={18} /> Back</a>}
         <div className="print-title"><strong>{one ? 'Her page' : "Girls' pages"}</strong>{!one && <span className="muted"> · {girls.length}</span>}</div>
         {!one && <>
         <select value={sort} onChange={e => setOpt('sort', e.target.value === 'mech' ? 'mech' : '')} aria-label="Order" style={{ width: 'auto', minHeight: 34, padding: '4px 30px 4px 10px' }}>
@@ -281,23 +280,29 @@ export function GirlSheets() {
         <button className="primary" onClick={() => window.print()}><Icon name="print" size={18} /> Print / Save as PDF</button>
       </div>
       {!girls.length && <div className="paper empty">No girls to print.</div>}
-      {girls.map(g => (
-        <div key={g.id} className="paper girl-page" style={{ width: `${size.w}mm`, height: `${size.h - 1}mm` }}>
-          <SchoolLogo kind="print" className="print-logo girl-logo" />
-          <div className="girl-head">
-            <div>
-              <div className="girl-name">{g.lastName}, {g.firstName}</div>
-              <div className="girl-sub">{g.className ? `Class ${g.className}` : ''}{g.className && g.mechanechesName ? ' · ' : ''}{g.mechanechesName || ''}</div>
-            </div>
-            <div className="girl-photo">{g.photo ? <img src={g.photo} alt="" /> : null}</div>
-          </div>
-          <table className="girl-table">
-            <colgroup><col style={{ width: '20%' }} /><col style={{ width: '58%' }} /><col style={{ width: '22%' }} /></colgroup>
-            <thead><tr><th>Date</th><th>Synopsis of Meeting</th><th className="girl-follow">Follow-up necessary?</th></tr></thead>
-            <tbody>{Array.from({ length: GIRL_ROWS }).map((_, i) => <tr key={i} style={{ height: `${paper === 'A4' ? 17.5 : 16}mm` }}><td /><td /><td /></tr>)}</tbody>
-          </table>
+      {girls.map(g => <GirlPage key={g.id} g={g} paper={paper} />)}
+    </div>
+  );
+}
+
+/** One girl's page (also in the Mechaneches Booklet). paper: 'A4' | 'Letter' */
+export function GirlPage({ g, paper }) {
+  const size = PAPER[paper] || PAPER.A4;
+  return (
+    <div className="paper girl-page" style={{ width: `${size.w}mm`, height: `${size.h - 1}mm` }}>
+      <SchoolLogo kind="print" className="print-logo girl-logo" />
+      <div className="girl-head">
+        <div>
+          <div className="girl-name">{g.lastName}, {g.firstName}</div>
+          <div className="girl-sub">{g.className ? `Class ${g.className}` : ''}{g.className && g.mechanechesName ? ' · ' : ''}{g.mechanechesName || ''}</div>
         </div>
-      ))}
+        <div className="girl-photo">{g.photo ? <img src={g.photo} alt="" /> : null}</div>
+      </div>
+      <table className="girl-table">
+        <colgroup><col style={{ width: '20%' }} /><col style={{ width: '58%' }} /><col style={{ width: '22%' }} /></colgroup>
+        <thead><tr><th>Date</th><th>Synopsis of Meeting</th><th className="girl-follow">Follow-up necessary?</th></tr></thead>
+        <tbody>{Array.from({ length: GIRL_ROWS }).map((_, i) => <tr key={i} style={{ height: `${paper === 'A4' ? 17.5 : 16}mm` }}><td /><td /><td /></tr>)}</tbody>
+      </table>
     </div>
   );
 }

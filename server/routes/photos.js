@@ -7,6 +7,7 @@ import { bad, notFound, readBody, HttpError } from '../http.js';
 import { readPicturePage, matchGirl } from '../docx.js';
 import { keepFile, getFile, FILE_KINDS, isSaving, isComplete } from '../files.js';
 import { sendFile, XLSX, DOCX } from '../http.js';
+import { currentYearStart } from '../years.js';
 
 const pending = new Map(); // token -> { pictures, at }
 const MAX_PHOTO = 400 * 1024; // a resized photo is ~30-80 KB
@@ -150,5 +151,25 @@ export default function register(r) {
         ${id ? 'WHERE s.id = ?' : ''}
         ORDER BY s.last_name COLLATE NOCASE, s.first_name COLLATE NOCASE, s.id`, ...(id ? [id] : [])),
     };
+  });
+
+  // Exports -> Mechaneches Booklet (USER, Jan 2027): cover page + log (her girls, 6 empty "Meeting" boxes) per Mechaneches,
+  // always from the CURRENT lists (a girl moved to another Mechaneches is on the new one's log). The school's name (covers,
+  // log headings) is kept with the data, not in the program files (the GitHub page is public).
+  r.get('/api/booklet', () => ({
+    schoolName: get("SELECT value FROM app_settings WHERE key = 'school_name'")?.value || '',
+    yearStart: currentYearStart(),
+    mechanchos: all(`SELECT id, display_name AS name, short_name AS lastName FROM mechanchos
+      WHERE active = 1 OR EXISTS (SELECT 1 FROM students s WHERE s.mechaneches_id = mechanchos.id)
+      ORDER BY short_name COLLATE NOCASE, id`),
+    girls: all(`SELECT id, first_name AS firstName, last_name AS lastName, class_name AS className, mechaneches_id AS mechanechesId
+      FROM students ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE, id`),
+  }));
+
+  r.put('/api/booklet/school-name', ({ body }) => {
+    const name = String(body.name ?? '').trim().slice(0, 120);
+    if (get("SELECT key FROM app_settings WHERE key = 'school_name'")) run("UPDATE app_settings SET value = ? WHERE key = 'school_name'", name);
+    else run("INSERT INTO app_settings (key, value) VALUES ('school_name', ?)", name);
+    return { schoolName: name };
   });
 }

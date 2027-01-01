@@ -25,6 +25,12 @@ export function ScheduleTab({ data, onMeeting, onChanged, showFilters = true, ed
   const timeCell = (x, label) => editing && !(x.m && (x.m.status === 'rs' || x.m.status === 'rsa'))
     ? <button className="time-edit" title="Change the time" onClick={e => { e.stopPropagation(); setTimeEdit({ slotId: x.slot?.id || x.m?.slotId, meetingId: x.m?.id, time: x.time, label }); }}>{shortTime(x.time)}</button>
     : shortTime(x.time);
+  // USER (Jan 2027): the little circle = one click "it happened"; clicking the girl's name still opens the full window.
+  const today = todayIso();
+  const markDone = async m => {
+    try { await api.post(`/api/meetings/${m.id}/status`, { status: 'completed', actualDate: m.date }); toast(`${m.studentName}: happened`); onChanged(); }
+    catch (e) { toast(e.message); }
+  };
   const { data: mechData } = useLoad(editing ? '/api/mechanchos' : null);
   const { data: roomData } = useLoad(editing ? '/api/rooms' : null);
 
@@ -84,7 +90,11 @@ export function ScheduleTab({ data, onMeeting, onChanged, showFilters = true, ed
                 timeCell(x, `${DAYS[x.day]} – ${x.m.studentName}`),
                 <>{x.m.studentName}{x.m.isRequest ? <span className="req-mark" title={`Requested by ${x.m.mechanechesName}`}> *</span> : null}</>,
                 x.m.mechanechesName,
-                x.m.status === 'completed' ? <span className="st-done" title="Completed">✓</span> : x.m.status === 'scheduled' ? <span className="st-none" title="Not marked yet">•</span> : <span className="st-rs" title={STATUS[x.m.status].label}>{STATUS[x.m.status].label}</span>,
+                x.m.status === 'completed' ? <span className="st-done" title="Completed">✓</span>
+                  : x.m.status !== 'scheduled' ? <span className="st-rs" title={STATUS[x.m.status].label}>{STATUS[x.m.status].label}</span>
+                  : !editing && x.m.date <= today
+                    ? <button className="st-mark" title="It happened" aria-label={`${x.m.studentName}: it happened`} onClick={e => { e.stopPropagation(); markDone(x.m); }}><span /></button>
+                    : <span className="st-none" title="Not marked yet">•</span>,
               ],
             }),
           }))}

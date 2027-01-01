@@ -153,7 +153,8 @@ export const STATUS = {
   rs: { label: 'RS', cls: 'red' },
   rsa: { label: 'RSA', cls: 'red' },
 };
-export const RS_REASONS = { student_absent: 'Student absent', mechaneches_absent: 'Mechaneches absent', other: 'Other reason' };
+// USER (Jan 2027): + Schedule change, Teacher overtime (SQLite 013 / PG 012). Same keys in server/scheduling.js RS_REASON_KEYS.
+export const RS_REASONS = { student_absent: 'Student absent', mechaneches_absent: 'Mechaneches absent', schedule_change: 'Schedule change', teacher_overtime: 'Teacher overtime', other: 'Other reason' };
 export const WEEK_STATUS = {
   draft: { label: 'Draft', cls: 'amber' },
   finalized: { label: 'Finalized', cls: 'blue' },

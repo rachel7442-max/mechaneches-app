@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { api, shortDate } from '../api.js';
 import { useLoad, Modal, ErrorBox, useForm, useSaver, toast } from './ui.jsx';
 import Icon from './Icon.jsx';
+import { RequestForm } from './Requests.jsx';
 
 export const NOTE_STATUS = {
   pending: 'Pending', ongoing: 'Ongoing', postponed: 'Postponed', completed: 'Completed', irrelevant: 'No longer relevant',
@@ -99,10 +100,12 @@ export function NoteRow({ note, onEdit, onChanged, compact = false }) {
 /**
  * Small "Notes" box: open notes matching `filter` (a function on a note), with ✓ to mark done and "+ Note".
  * `url` defaults to all open notes. Shows nothing when empty unless `showEmpty`.
+ * `withRequest` (Dashboard, USER Jan 2027): also a "+ Request" button.
  */
-export function RemindersBox({ title = 'Notes', filter = () => true, defaults = {}, url = '/api/notes?status=open', showEmpty = false }) {
+export function RemindersBox({ title = 'Notes', filter = () => true, defaults = {}, url = '/api/notes?status=open', showEmpty = false, withRequest = false }) {
   const { data, reload } = useLoad(url);
   const [editing, setEditing] = useState(null);
+  const [requesting, setRequesting] = useState(false);
   const notes = (data?.notes || []).filter(filter);
   if (!data || (!notes.length && !showEmpty)) {
     return editing ? <NoteForm note={editing} defaults={defaults} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} /> : null;
@@ -111,11 +114,15 @@ export function RemindersBox({ title = 'Notes', filter = () => true, defaults = 
     <div className="reminders no-print">
       <div className="reminders-head">
         <span><Icon name="file" size={16} /> {title}</span>
-        <button className="small" onClick={() => setEditing({})}><Icon name="plus" size={14} /> Note</button>
+        <span className="reminders-btns">
+          {withRequest && <button className="small" onClick={() => setRequesting(true)}><Icon name="plus" size={14} /> Request</button>}
+          <button className="small" onClick={() => setEditing({})}><Icon name="plus" size={14} /> Note</button>
+        </span>
       </div>
       {notes.map(n => <NoteRow key={n.id} note={n} compact onEdit={setEditing} onChanged={reload} />)}
       {!notes.length && <div className="muted small-text" style={{ padding: '4px 2px' }}>No notes.</div>}
       {editing && <NoteForm note={editing} defaults={defaults} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
+      {requesting && <RequestForm onClose={() => setRequesting(false)} onSaved={() => setRequesting(false)} />}
     </div>
   );
 }

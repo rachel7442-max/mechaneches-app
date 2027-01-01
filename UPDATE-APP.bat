@@ -24,7 +24,8 @@ if exist ".git\" (
   where git >nul 2>nul
   if not errorlevel 1 (
     echo Getting the latest version from GitHub...
-    git pull
+    rem INSTALL-AUTOSTART gives the folder to the Administrators group, so tell git it is ours.
+    git -c safe.directory=* pull
     if errorlevel 1 (
       echo.
       echo  Could not get the new version from GitHub - nothing was changed.

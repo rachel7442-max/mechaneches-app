@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import { RemindersBox } from '../components/Notes.jsx';
+import { RequestsBox } from '../components/Requests.jsx';
 import { PhotoBox } from '../components/Photos.jsx';
 import { todayIso, api, matches, formatTime, shortDate, STATUS, RS_REASONS } from '../api.js';
 import { setLeaveGuard, okToLeave } from '../leave.js';
@@ -359,6 +360,7 @@ export function StudentForm({ student, mechanchos, classes, onClose, onSaved }) 
         <button type="submit" hidden />
       </form>
       {!isNew && <RemindersBox showEmpty title="Notes" defaults={{ studentId: student.id }} url={`/api/notes?status=open&studentId=${student.id}`} />}
+      {!isNew && <RequestsBox studentId={student.id} />}
       {!isNew && <MeetingHistory studentId={student.id} assignedId={student.mechanechesId} />}
     </Modal>
   );

@@ -80,6 +80,11 @@ The first start takes a few minutes: it installs and builds the app by itself (n
      (also after Windows updates), even if nobody logs in, and restarts it if it ever stops,
    - open **port 3000** in the Windows Firewall for the school network (private/domain networks only, never public ones),
    - start the app and show the address(es) office computers can use.
+
+   For safety the app runs under a Windows account with very few rights ("Local Service"): it can only run itself
+   and save in its own `data` folder. The install also **locks** `C:\MechanechesApp`: only an administrator can change
+   its files, and only an administrator can open the `data` folder (it holds the database password).
+   So on this computer, update with `UPDATE-APP.bat` (it asks for administrator permission).
 3. **Power settings:** the server must not go to sleep. Windows Settings → System → Power →
    *When plugged in, put my device to sleep after*: **Never**.
 

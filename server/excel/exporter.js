@@ -69,7 +69,7 @@ function templatesSheet(wb) {
   })));
 }
 
-const RS_TEXT = { student_absent: "Student absent", mechaneches_absent: "Mechaneches absent", other: "Other reason" };
+const RS_TEXT = { student_absent: "Student absent", mechaneches_absent: "Mechaneches absent", schedule_change: "Schedule change", teacher_overtime: "Teacher overtime", other: "Other reason" };
 
 const MON = ['Jan.', 'Feb.', 'Mar.', 'Apr.', 'May', 'June', 'July', 'Aug.', 'Sept.', 'Oct.', 'Nov.', 'Dec.'];
 const shortDate = s => `${MON[+s.slice(5, 7) - 1]} ${+s.slice(8, 10)}`; // "Oct. 12" like the Meeting Tracker sheet

@@ -7,6 +7,8 @@ import { currentYearStart } from './years.js';
 import { hasOpenRequest } from './routes/requests.js';
 
 export const STATUS_LABEL = { scheduled: 'Scheduled', completed: 'Completed', rs: 'RS', rsa: 'RSA' };
+/** Why a meeting didn't happen (same keys as RS_REASONS in src/api.js; the meetings table CHECK = SQLite 013 / PG 012). */
+export const RS_REASON_KEYS = ['student_absent', 'mechaneches_absent', 'schedule_change', 'teacher_overtime', 'other'];
 
 // ---------- weeks ----------
 
@@ -338,7 +340,7 @@ export function setMeetingStatus(meetingId, { status, actualDate, rsReason, rsNo
   } else if (status === 'rs' || status === 'rsa') {
     // RSA comes only from the Excel history: it stays RSA when re-saved, but nothing else can become RSA
     if (status === 'rsa' && m.status !== 'rsa') status = 'rs';
-    if (!['student_absent', 'mechaneches_absent', 'other'].includes(rsReason)) throw bad('Please choose the reason for the RS.');
+    if (!RS_REASON_KEYS.includes(rsReason)) throw bad('Please choose the reason for the RS.');
     if (rsReason === 'other' && !String(rsNote || '').trim()) throw bad('Please write the reason.');
     run(`UPDATE meetings SET status = ?, actual_date = NULL, rs_reason = ?, rs_note = ?, updated_at = datetime('now') WHERE id = ?`,
       status, rsReason, String(rsNote || '').trim(), m.id);
@@ -350,7 +352,7 @@ export function setMeetingStatus(meetingId, { status, actualDate, rsReason, rsNo
 // ---------- last-minute changes (allowed on finalized / published weeks) ----------
 
 function requireReason(rsReason, rsNote) {
-  if (!['student_absent', 'mechaneches_absent', 'other'].includes(rsReason)) throw bad('Please choose what happened.');
+  if (!RS_REASON_KEYS.includes(rsReason)) throw bad('Please choose what happened.');
   if (rsReason === 'other' && !String(rsNote || '').trim()) throw bad('Please write what happened.');
 }
 

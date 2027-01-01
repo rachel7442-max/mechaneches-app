@@ -44,14 +44,14 @@ function TypePick({ items, value, onChange, placeholder, autoFocus }) {
   );
 }
 
-/** Add / edit a request. */
-export function RequestForm({ request = {}, onClose, onSaved }) {
+/** Add / edit a request. defaults: { studentId, mechanechesId } for a new one (from her record / the Mechaneches window). */
+export function RequestForm({ request = {}, defaults = {}, onClose, onSaved }) {
   const isNew = !request.id;
   const { data: st } = useLoad('/api/students');
   const { data: me } = useLoad('/api/mechanchos');
   const [form, set, setForm] = useForm({
-    studentId: String(request.studentId ?? ''),
-    mechanechesId: String(request.mechanechesId ?? ''),
+    studentId: String(request.studentId ?? defaults.studentId ?? ''),
+    mechanechesId: String(request.mechanechesId ?? defaults.mechanechesId ?? ''),
     byGirl: isNew ? true : !!request.byGirl,
     byMechaneches: !!request.byMechaneches,
     important: !!request.important,
@@ -76,7 +76,7 @@ export function RequestForm({ request = {}, onClose, onSaved }) {
       <ErrorBox error={error} />
       <div className="row">
         <div className="field"><label>Girl</label>
-          <TypePick items={girls} value={form.studentId} onChange={v => setForm(f => ({ ...f, studentId: v }))} placeholder="Type a name…" autoFocus={isNew} /></div>
+          <TypePick items={girls} value={form.studentId} onChange={v => setForm(f => ({ ...f, studentId: v }))} placeholder="Type a name…" autoFocus={isNew && !defaults.studentId} /></div>
         <div className="field"><label>Mechaneches</label>
           <TypePick items={mechs} value={form.mechanechesId} onChange={v => setForm(f => ({ ...f, mechanechesId: v }))} placeholder="Type a name…" /></div>
       </div>
@@ -113,6 +113,28 @@ export function RequestRow({ request: q, onEdit, onChanged, highlight = false })
         {q.comment && <div className="note-comment">{q.comment}</div>}
       </div>
       <button className="note-delete no-print" title="Delete request" aria-label="Delete request" onClick={remove}><Icon name="trash" size={15} /></button>
+    </div>
+  );
+}
+
+/**
+ * Open requests of one girl (her record) or one Mechaneches (her window), with "+ Request".
+ * USER (Jan 2027): "when I click a girl I see her notes - also her requests; a teacher: requests for her".
+ */
+export function RequestsBox({ studentId = null, mechanechesId = null }) {
+  const q = studentId ? `studentId=${studentId}` : `mechanechesId=${mechanechesId}`;
+  const { data, reload } = useLoad(`/api/requests?status=open&${q}`);
+  const [editing, setEditing] = useState(null);
+  const list = data?.requests || [];
+  return (
+    <div className="reminders no-print">
+      <div className="reminders-head">
+        <span><Icon name="students" size={16} /> Requests</span>
+        <button className="small" onClick={() => setEditing({})}><Icon name="plus" size={14} /> Request</button>
+      </div>
+      {list.map(r => <RequestRow key={r.id} request={r} onEdit={setEditing} onChanged={reload} />)}
+      {data && !list.length && <div className="muted small-text" style={{ padding: '4px 2px' }}>No open requests.</div>}
+      {editing && <RequestForm request={editing} defaults={{ studentId, mechanechesId }} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
     </div>
   );
 }

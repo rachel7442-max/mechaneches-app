@@ -4,19 +4,18 @@ import { useLoad, Modal, ErrorBox, ActiveBadge, Loading, useForm, useSaver, toas
 import { NewYearCard, PastYearsCard } from './SchoolYear.jsx';
 import { SemesterTab } from './Students.jsx';
 import Templates from './Templates.jsx';
-import ExportPage from './Export.jsx';
+import { PicturePageCard } from './Data.jsx';
 
-// USER (Dec 2026): Setup = School year, Weekly Template, Excel, New semester. Mechanchos, rooms, office staff and backups
-// are on the Data page (pages/DataPage.jsx, which uses the cards exported below). The Students tab was removed (girls are
-// added / edited on the Meeting Tracker).
+// USER (Jan 2027): Setup tabs from most to least used = Weekly Template, New semester, School year (+ the picture page).
+// The Excel downloads moved to Exports -> Main. Mechanchos, rooms, office staff and backups are on the Data page
+// (pages/DataPage.jsx, which uses the cards exported below). Girls are added / edited on the Meeting Tracker.
 const TABS = [
-  { key: 'year', label: 'School year' },
   { key: 'template', label: 'Weekly Template' },
-  { key: 'excel', label: 'Excel' },
   { key: 'semester', label: 'New semester' },
+  { key: 'year', label: 'School year' },
 ];
 // old addresses (bookmarks, links) -> where those things are now
-const MOVED = { students: '#/students', mechanchos: '#/data/mechanchos', rooms: '#/data/rooms', staff: '#/data/staff', backups: '#/data/backups' };
+const MOVED = { students: '#/students', mechanchos: '#/data/mechanchos', rooms: '#/data/rooms', staff: '#/data/staff', backups: '#/data/backups', excel: '#/exports/main' };
 
 export default function Settings({ sub }) {
   if (MOVED[sub]) {
@@ -25,7 +24,7 @@ export default function Settings({ sub }) {
     setTimeout(() => window.dispatchEvent(new HashChangeEvent('hashchange')));
     return null;
   }
-  const tab = TABS.some(t => t.key === sub) ? sub : 'year';
+  const tab = TABS.some(t => t.key === sub) ? sub : 'template';
   return (
     <>
       <div className="page-head"><div><h1>Setup</h1></div></div>
@@ -35,9 +34,8 @@ export default function Settings({ sub }) {
         ))}
       </div>
       <div className="settings-pane">
-        {tab === 'year' && <><NewYearCard /><PastYearsCard /></>}
+        {tab === 'year' && <><NewYearCard /><PicturePageCard /><PastYearsCard /></>}
         {tab === 'template' && <Templates />}
-        {tab === 'excel' && <ExportPage />}
         {tab === 'semester' && <SemesterTab />}
       </div>
     </>

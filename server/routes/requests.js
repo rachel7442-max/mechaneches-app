@@ -30,10 +30,12 @@ function fields(body) {
 }
 
 export default function register(r) {
-  // ?status=open|done|all
+  // ?status=open|done|all  &studentId= (her record)  &mechanechesId= (the Mechaneches window)
   r.get('/api/requests', ({ query }) => {
     const st = query.get('status') || 'open';
-    const rows = all(`${SELECT} ORDER BY q.important DESC, q.request_date DESC, q.id DESC`);
+    const sid = intOrNull(query.get('studentId')), mid = intOrNull(query.get('mechanechesId'));
+    const rows = all(`${SELECT} WHERE (? IS NULL OR q.student_id = ?) AND (? IS NULL OR q.mechaneches_id = ?)
+      ORDER BY q.important DESC, q.request_date DESC, q.id DESC`, sid, sid, mid, mid);
     return { requests: st === 'all' ? rows : rows.filter(q => (st === 'done') === !!q.done) };
   });
 

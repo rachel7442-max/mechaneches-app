@@ -17,7 +17,11 @@ Keep this file updated as stages are completed or decisions change.
   (env `MECH_PG_URL` overrides). Override the data folder with env `MECH_DATA_DIR` (used for tests).
 - **Server:** listens on `0.0.0.0:3000` (env `PORT`, `HOST`). Several staff use it simultaneously.
 - **Production server is Windows.** Dev happens on a Mac and a Windows PC; must run on both (`npm start`).
-- **Runs without VS Code/developer:** Windows Scheduled Task as SYSTEM at startup, restart-on-failure, runs
+- **Runs without VS Code/developer:** Windows Scheduled Task as **LOCAL SERVICE** (low rights, USER Dec 2026; was SYSTEM)
+  at startup, restart-on-failure. INSTALL-AUTOSTART locks the app folder (Lock-AppFolder in autostart.ps1, by SID):
+  owner Administrators; Administrators/SYSTEM full, Users + Local Service read only; data\ = Administrators/SYSTEM full,
+  Local Service modify, Users nothing (password + db). The app must never write outside data\. Refuses a folder or a Node
+  under C:\Users (Local Service can't reach them). UPDATE-APP uses `git -c safe.directory=*` (folder owned by Administrators). Runs
   `node scripts/supervisor.js` which restarts `server/index.js` if it crashes (5s, then exponential backoff to 5 min;
   exit code 3 = port in use → retry in 30s). Server exits when supervisor's IPC channel disconnects.
 - **Backups:** `VACUUM INTO data/backups/mechaneches-<YYYY-MM-DD_HH-MM-SS>-<reason>.db` on every start, daily
@@ -475,6 +479,26 @@ Mechaneches on meeting rows).
   data/supabase-test.txt): refused if it is the school's project (same ref as data/supabase.txt); a project with data is
   emptied only if marked app_settings test_project = yes (set by the first run). Tests change data only via srv.sql()
   (SQLite or Supabase; on Supabase it sends a NOTIFY so the server forgets its answers).
+
+## Jan 1, 2027 changes
+- Dashboard Notes box has "+ Request" too (RemindersBox withRequest). Her record (Meeting Tracker) and the Mechaneches window
+  show their open requests (RequestsBox; GET /api/requests?studentId= / ?mechanechesId=).
+- Schedule (Dashboard + week Schedule tab): the empty circle (.st-mark, only not-marked meetings dated today or earlier, not
+  in Edit mode) = ONE click Completed (actual date = meeting date). Clicking the girl's name still opens the full window.
+- Reschedule reasons + 'schedule_change' (Schedule change) and 'teacher_overtime' (Teacher overtime): SQLite 013 (meetings
+  rebuilt) / PG 012 (CHECK replaced). Lists: RS_REASONS (src/api.js) = RS_REASON_KEYS (server/scheduling.js), changelog, exporter, reports.
+  Report counts: `reasons: { key: n }` (no more girlAbsent/mechAbsent/otherRs).
+- Reports -> Administration: the counts are BIG (AdminStats: number + label) ABOVE each table (screen + print); reschedules
+  last with the breakdown under it.
+- Setup tabs = Weekly Template | New semester | School year (default Weekly Template). School year tab also has the
+  Picture page card (upload/download, was on Exports). Setup -> Excel is gone (#/settings/excel -> #/exports/main).
+- Exports (#/exports/<tab>, pages/Data.jsx) = Main (Excel downloads; "all" file = "Mechaneches Meeting System All Data <date>.xlsx";
+  girls list) | Mechaneches Booklet (#/print/booklet?parts=cover,log,girls&mech=&sort=name, pages/Booklet.jsx): per Mechaneches
+  (by last name) cover page (purple border, school name, "Mechaneches Log", Hebrew year from the school year = hebrewYear(),
+  her name, colour logo), log (her CURRENT girls "Last, First" + Meeting 1-6 empty boxes, 24 per page), her girls' pages
+  (GirlPage from Print.jsx); sort=name puts all girls' pages by name at the end. Made from the Word files "Mechaneches log
+  cover" / "Mechaneches logs". School name = app_settings 'school_name' (typed on the Booklet tab, PUT /api/booklet/school-name;
+  never in the code - public repo). GET /api/booklet.
 
 ## Restart detection
 - `server/selfcheck.js`: if any file under server/ is newer than the running process, `/api/auth/status` returns

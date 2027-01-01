@@ -120,7 +120,7 @@ test('every main screen opens without errors', { skip }, async () => {
     ['dashboard'], ['weeks'], [`weeks/${w}?tab=availability`], [`weeks/${w}?tab=booking`], [`weeks/${w}?tab=schedule`], [`weeks/${w}?tab=publish`],
     ['notes'], ['students'], ['exports'],
     ['reports'], ['reports', clickTab('Attendance')], ['reports', clickTab('Administration')],
-    ['settings/year'], ['settings/template'], ['settings/excel'], ['settings/semester'],
+    ['settings/year'], ['settings/template'], ['settings/semester'], ['exports/booklet'],
     ['data/mechanchos'], ['data/rooms'], ['data/staff'], ['data/backups'],
     [`print/${w}/board`], [`print/${w}/passes`], [`print/${w}/mechanchos`], ['print/girls'],
   ];

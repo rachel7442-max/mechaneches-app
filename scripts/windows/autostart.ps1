@@ -22,6 +22,32 @@ function Stop-AppProcesses {
   Start-Sleep -Seconds 2
 }
 
+# Accounts by their fixed number (SID), so this also works on Windows in other languages.
+$SidAdmins = 'S-1-5-32-544'; $SidSystem = 'S-1-5-18'; $SidUsers = 'S-1-5-32-545'; $SidLocalService = 'S-1-5-19'
+function Get-AccountName([string]$Sid) {
+  (New-Object System.Security.Principal.SecurityIdentifier $Sid).Translate([System.Security.Principal.NTAccount]).Value
+}
+
+function Invoke-Icacls([string[]]$IcaclsArgs) {
+  $out = & icacls.exe @IcaclsArgs
+  if ($LASTEXITCODE -ne 0) { throw "Could not set the permissions of the app folder: $out" }
+}
+
+function Lock-AppFolder {
+  # Only administrators may change the app. Everyone else (and the app itself) may only read it.
+  # The data folder: the app (Local Service) may change it; apart from administrators nobody may even
+  # read it, because it holds the database and the online-database password.
+  $data = Join-Path $AppDir 'data'
+  New-Item -ItemType Directory -Force -Path $data | Out-Null
+  Write-Host 'Locking the app folder so only administrators can change it (this can take a minute)...'
+  $a = "*$SidAdmins"; $s = "*$SidSystem"; $u = "*$SidUsers"; $l = "*$SidLocalService"
+  Invoke-Icacls @($AppDir, '/reset', '/T', '/C', '/Q')
+  Invoke-Icacls @($AppDir, '/setowner', $a, '/T', '/C', '/Q')
+  Invoke-Icacls @($AppDir, '/inheritance:r', '/grant:r', "${a}:(OI)(CI)F", "${s}:(OI)(CI)F", "${u}:(OI)(CI)RX", "${l}:(OI)(CI)RX", '/Q')
+  Invoke-Icacls @($data, '/inheritance:r', '/grant:r', "${a}:(OI)(CI)F", "${s}:(OI)(CI)F", "${l}:(OI)(CI)M", '/Q')
+  Write-Host 'App folder locked: only administrators can change it.' -ForegroundColor Green
+}
+
 function Test-App {
   try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "http://localhost:$Port/api/auth/status" | Out-Null; return $true }
   catch { return $false }
@@ -41,14 +67,25 @@ switch ($Action) {
   'install' {
     $node = (Get-Command node.exe -ErrorAction SilentlyContinue).Source
     if (-not $node) { throw 'Node.js was not found. Install the LTS version from https://nodejs.org first.' }
+    # The app runs as the low-rights Windows account "Local Service", which cannot open anyone's personal folders.
+    $usersDir = Join-Path $env:SystemDrive 'Users'
+    if ($AppDir -like "$usersDir\*") {
+      throw "The app folder is inside a personal folder ($AppDir). Move it to C:\MechanechesApp first, then run INSTALL-AUTOSTART.bat from there."
+    }
+    if ($node -like "$usersDir\*") {
+      throw "Node.js is installed only for one person ($node). Install it from https://nodejs.org (the normal installer, for everyone) and try again."
+    }
     $supervisor = Join-Path $AppDir 'scripts\supervisor.js'
 
     Stop-AppProcesses
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+    Lock-AppFolder
 
     $taskAction = New-ScheduledTaskAction -Execute $node -Argument "`"$supervisor`"" -WorkingDirectory $AppDir
     $trigger    = New-ScheduledTaskTrigger -AtStartup
-    $principal  = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    # Low rights: "Local Service" can run the app and change only the data folder (see Lock-AppFolder),
+    # not the rest of the computer (was SYSTEM = full control).
+    $principal  = New-ScheduledTaskPrincipal -UserId (Get-AccountName $SidLocalService) -LogonType ServiceAccount -RunLevel Limited
     $settings   = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
                     -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
                     -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
@@ -73,6 +110,7 @@ switch ($Action) {
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
     Get-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     Write-Host 'Automatic start removed and firewall rule deleted. Your data (the data folder) was NOT touched.' -ForegroundColor Green
+    Write-Host 'The app folder stays locked: to start the app by hand, right-click START-APP.bat -> Run as administrator.'
   }
   'stop' { Stop-AppProcesses; Write-Host 'App stopped.' }
   'start' {

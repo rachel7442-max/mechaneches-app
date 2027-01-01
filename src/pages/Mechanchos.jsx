@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { api, matches, DAYS, formatTime, shortDate } from '../api.js';
 import { useLoad, Modal, ErrorBox, ActiveBadge, Loading, useForm, useSaver, toast, DeleteButton } from '../components/ui.jsx';
+import { RequestsBox } from '../components/Requests.jsx';
 
 export default function Mechanchos() {
   const { data, error, reload } = useLoad('/api/mechanchos');
@@ -131,6 +132,8 @@ function MechForm({ mech, onClose, onSaved }) {
               </table>
             </div>
           </>)}
+
+          <div style={{ marginTop: 18 }}><RequestsBox mechanechesId={mech.id} /></div>
 
           <h3 style={{ marginTop: 18 }}>Weekly template slots ({detail.slots.length})</h3>
           {detail.slots.length ? (

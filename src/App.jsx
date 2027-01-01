@@ -12,6 +12,7 @@ import ExportPage from './pages/Export.jsx';
 import Settings from './pages/Settings.jsx';
 import Weeks from './pages/Weeks.jsx';
 import PrintPage, { GirlSheets } from './pages/Print.jsx';
+import Booklet from './pages/Booklet.jsx';
 import PublishHome from './pages/PublishHome.jsx';
 import Notes from './pages/Notes.jsx';
 import Reports from './pages/Reports.jsx';
@@ -87,7 +88,7 @@ export default function App() {
 
   const [base, sub, third] = route.split('/');
   // Print documents: own page without the sidebar.
-  if (base === 'print') return <>{sub === 'girls' ? <GirlSheets key={window.location.hash} /> : <PrintPage key={window.location.hash} weekId={sub} doc={third} />}<ToastHost /></>;
+  if (base === 'print') return <>{sub === 'girls' ? <GirlSheets key={window.location.hash} /> : sub === 'booklet' ? <Booklet key={window.location.hash} /> : <PrintPage key={window.location.hash} weekId={sub} doc={third} />}<ToastHost /></>;
   const page = PAGES.find(p => p.path === base) || PAGES[0];
   const Page = page.component;
 

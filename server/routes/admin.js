@@ -108,7 +108,7 @@ export default function register(r) {
 
   r.get('/api/export/:what', async ({ params, query, res }) => {
     const label = { students: 'Students', mechanchos: 'Mechanchos', rooms: 'Rooms', templates: 'Weekly Templates',
-      meetings: 'Past Meetings', all: 'All Data', archive: 'All Data' }[params.what];
+      meetings: 'Past Meetings', all: 'Meeting System All Data', archive: 'All Data' }[params.what];
     if (!label) throw bad('Unknown export.');
     // Past meetings of an archived school year: ?from=YYYY-MM-DD&to=YYYY-MM-DD&name=2026-2027
     const iso = v => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);

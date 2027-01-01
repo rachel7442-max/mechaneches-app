@@ -95,7 +95,22 @@ const TITLES = { payroll: 'Payroll', meetings: 'Attendance', admin: 'Administrat
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** Administration: per Mechaneches, her girls with all their meetings, then other girls she met, counts under each table. */
+// the reschedule breakdown under the number (reasons as counted by the server: { student_absent: n, … })
+const WHY = { student_absent: 'girl absent', mechaneches_absent: 'Mechaneches absent', schedule_change: 'schedule change', teacher_overtime: 'teacher overtime', other: 'other' };
+
+/** The counts of one table, big and on top of it (USER, Jan 2027: "important information - bigger, easier to read"). */
+function AdminStats({ items }) {
+  return (
+    <div className="admin-stats">
+      {items.filter(Boolean).map(([n, label, sub]) => (
+        <div key={label} className="admin-stat"><span className="admin-n">{n}</span><span className="admin-l">{label}</span>{sub && <span className="admin-sub">{sub}</span>}</div>
+      ))}
+    </div>
+  );
+}
+const rsStat = c => [c.rs, c.rs === 1 ? 'reschedule' : 'reschedules', Object.entries(c.reasons || {}).map(([k, n]) => `${n} ${WHY[k] || k}`).join(' · ')];
+
+/** Administration: per Mechaneches, her girls with all their meetings, then other girls she met; the counts above each table. */
 function Admin({ url }) {
   const { data, error } = useLoad(url);
   if (error) return <ErrorBox error={error} />;
@@ -103,13 +118,22 @@ function Admin({ url }) {
   if (!data.people.length) return <div className="card empty">No Mechanchos.</div>;
   return data.people.map(p => {
     const s = p.ownSummary, o = p.otherSummary;
-    const rsText = c => c.rs ? `${plural(c.rs, 'reschedule')}${[c.girlAbsent && `${c.girlAbsent} girl absent`, c.mechAbsent && `${c.mechAbsent} Mechaneches absent`, c.otherRs && `${c.otherRs} other`].filter(Boolean).map(x => ` · ${x}`).join('')}` : 'No reschedules';
     return (
       <div className="card tight payroll-card admin-card" key={p.id}>
         <div className="payroll-head">
           <span className="payroll-name">{p.name}</span>
           <span>{plural(p.total.completed, 'meeting')} held{p.total.booked ? ` · ${p.total.booked} booked` : ''}</span>
         </div>
+        <AdminStats items={[
+          [s.girls, s.girls === 1 ? 'girl' : 'girls'],
+          [s.completed, 'meetings held'],
+          [s.average, 'average per girl'],
+          [s.neverMet, 'never met'],
+          s.withOthers > 0 && [s.withOthers, 'with another Mechaneches'],
+          s.unmarked > 0 && [s.unmarked, 'not marked'],
+          s.booked > 0 && [s.booked, 'booked'],
+          rsStat(s),
+        ]} />
         <table className="admin-table">
           <thead><tr><th>Her girls</th><th>Class</th><th>Held</th><th>Meetings</th></tr></thead>
           <tbody>{p.girls.map(g => (
@@ -124,17 +148,15 @@ function Admin({ url }) {
           ))}</tbody>
         </table>
         {!p.girls.length && <div className="empty">No girls.</div>}
-        <div className="admin-sum">
-          <span>{plural(s.girls, 'girl')}</span>
-          <span>{plural(s.completed, 'meeting')} held</span>
-          <span>Average {s.average} per girl</span>
-          {s.withOthers > 0 && <span>{s.withOthers} with another Mechaneches</span>}
-          <span>{rsText(s)}</span>
-          {s.unmarked > 0 && <span>{s.unmarked} not marked</span>}
-          {s.booked > 0 && <span>{s.booked} booked</span>}
-          <span>{s.neverMet ? `${s.neverMet} never met` : 'Every girl met'}</span>
-        </div>
         {p.others.length > 0 && <>
+          <AdminStats items={[
+            [o.girls, o.girls === 1 ? 'other girl' : 'other girls'],
+            [o.completed, 'meetings held'],
+            o.requested > 0 && [o.requested, 'requested'],
+            o.unmarked > 0 && [o.unmarked, 'not marked'],
+            o.booked > 0 && [o.booked, 'booked'],
+            rsStat(o),
+          ]} />
           <table className="admin-table">
             <thead><tr><th>Other girls</th><th>Class</th><th>Requested</th><th>Meetings</th></tr></thead>
             <tbody>{p.others.map(g => (
@@ -143,14 +165,6 @@ function Admin({ url }) {
                 <td><div className="tr-dates">{g.meetings.map(m => <TrackerDate key={m.id} m={m} today={data.today} />)}</div></td></tr>
             ))}</tbody>
           </table>
-          <div className="admin-sum">
-            <span>{plural(o.girls, 'girl')}</span>
-            <span>{plural(o.completed, 'meeting')} held</span>
-            {o.requested > 0 && <span>{o.requested} requested</span>}
-            <span>{rsText(o)}</span>
-            {o.unmarked > 0 && <span>{o.unmarked} not marked</span>}
-            {o.booked > 0 && <span>{o.booked} booked</span>}
-          </div>
         </>}
       </div>
     );
